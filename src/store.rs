@@ -216,6 +216,20 @@ impl Store {
             })
             .collect()
     }
+    /// Only aggregates for completed tasks in one configured project are exposed
+    /// to the prompt helper. Never fetch the sealed text or previous task IDs.
+    pub fn prompt_history(&mut self, repo: &str, category: &str) -> Result<crate::prompt::History> {
+        let row = self.0.query_one(
+            include_str!("../queries/prompt_history.sql"),
+            &[&repo, &category],
+        )?;
+        Ok(crate::prompt::History {
+            merged: row.get::<_, i64>(0) as u64,
+            with_failed_check: row.get::<_, i64>(1) as u64,
+            with_scope_change: row.get::<_, i64>(2) as u64,
+        })
+    }
+
     pub fn forget(&mut self, task: &str) -> Result<()> {
         ensure!(label(task), "invalid task");
         let mut tx = self.0.transaction()?;

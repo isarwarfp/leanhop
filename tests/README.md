@@ -4,12 +4,15 @@ Use Rust 1.85+ and Cargo. The default tests use synthetic fixtures and a disposa
 
 ```sh
 cargo test --locked
+cargo test --locked --no-default-features
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
 | Target | Coverage |
 | --- | --- |
+| [Prompts and MCP](prompts.rs) · [First run](first_use.rs) | Tool discovery, invalid messages, private hook input, CLI setup and demo files. |
+| [Trajectory](trajectory.rs) · [Single turns](analysis.rs) | Correction evidence, scope changes, telemetry gaps, partial logs and private text. |
 | [Replay](replay.rs) · [Delivery](delivery.rs) | Timeline, usage, missing counters, approval, dismissal and real Git diff fingerprints. |
 | [Adapters](adapters.rs) · [CLI](cli.rs) | Input shapes, interrupted streams, exports and command behavior. |
 | [Advisor](advisor.rs) | Historical cutoff, eligibility, schema, destination and a loopback mock endpoint. |

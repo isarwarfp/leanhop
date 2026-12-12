@@ -1,0 +1,57 @@
+name: Prepare release
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Require a green main build for the tagged commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha="$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)"
+          test "$sha" = "$GITHUB_SHA"
+          run="$(gh run list --workflow checks.yml --branch main --event push --commit "$sha" \
+            --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+          test -n "$run"
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GH_REPO/contents/Cargo.toml?ref=$sha" > Cargo.toml
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')"
+          test "$TAG" = "v$version"
+          echo "RUN_ID=$run" >> "$GITHUB_ENV"
+      - name: Assemble verified output without executing artifacts
+        run: |
+          mkdir dist
+          gh run download "$RUN_ID" -n leanhop-linux -D dist
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GH_REPO/contents/examples/leanhop-dashboard.html?ref=$GITHUB_SHA" > dist/leanhop-dashboard.html
+          cd dist
+          test -s leanhop-x86_64-linux.tar.gz
+          grep -q 'Synthetic demo' leanhop-dashboard.html
+          sha256sum leanhop-x86_64-linux.tar.gz leanhop-dashboard.html > SHA256SUMS
+      - name: Create a draft for maintainer verification
+        run: |
+          gh release create "$TAG" --draft --verify-tag --title "LeanHop $TAG" \
+            --notes "Built from $GITHUB_SHA and verified by workflow run $RUN_ID." \
+            dist/leanhop-x86_64-linux.tar.gz dist/leanhop-dashboard.html dist/SHA256SUMS
