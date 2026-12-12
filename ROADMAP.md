@@ -8,6 +8,17 @@ The [quick start](docs/QUICKSTART.md) documents current functionality. See [revi
 2. **Reconstruct** — task and turn replay, Git fingerprints, acceptance checks, review history, usage and an offline dashboard.
 3. **Learn** — matched historical suggestions, an optional model client, feedback and a local summary-sharing pilot.
 
+## Current limits
+
+| Capability | What the local pilot supports | What remains open |
+| --- | --- | --- |
+| Capture | Wrapped Codex CLI execution and selected single-invocation logs for six tools. | Continuous editor sessions, durable recovery and full live coverage across tool versions. |
+| Delivery | Check results, Git fingerprints and explicit GitHub review and merge refresh. | Meaning-level requirement drift, review discussion and general squash or rebase support. |
+| Recommendations | Rules, comparable past tasks, an optional configured model, and recorded feedback. | Learning from accepted changes and evidence that suggestions improve quality or reduce tokens and hops. A costly turn can be necessary. |
+| Editor workflow | Optional hooks and a read-only MCP tool that offers a candidate prompt. | Native installation and validation in each editor. The developer controls whether to use the candidate. |
+| Teams | Local invitations and opt-in category aggregates for at least three members. | Remote enrollment, cross-device history, representative industry benchmarks and consent controls. |
+| Distribution | [GitHub releases](https://github.com/isarwarfp/leanhop/releases), a [Homebrew tap](https://github.com/isarwarfp/homebrew-tap) and a Git dependency for Rust. | Publication on crates.io and hosted execution are separate decisions. |
+
 ## Next release gates
 
 - Validate sanitized sessions on pinned Codex, Claude Code, Qwen Code, Cursor, Gemini CLI and Copilot versions. Test live Jira and GitHub authorization, edits and restricted fields. Do not claim universal coverage.

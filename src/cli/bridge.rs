@@ -41,19 +41,26 @@ pub fn hook(input: &str) -> Value {
         "systemMessage":tip,
         "hookSpecificOutput":{
             "hookEventName":"UserPromptSubmit",
-            "additionalContext":format!("{tip} This is optional. Do not silently change the request or any explicit constraints. Offer the suggestion briefly if it helps.")
+            "additionalContext": format!(
+                "{tip} This is optional. Do not silently change the request or any explicit \
+                 constraints. Offer the suggestion briefly if it helps."
+            )
         }
     })
 }
 
 pub fn setup(client: &str) -> String {
-    match client{
-        "codex"=>"codex mcp add leanhop -- leanhop mcp".to_string(),
-        "claude"=>"claude mcp add --transport stdio leanhop -- leanhop mcp".to_string(),
-        "hook"=>json!({
-            "hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"leanhop hook","timeout":5}]}]}
-        }).to_string(),
-        _=>json!({"mcpServers":{"leanhop":{"command":"leanhop","args":["mcp"]}}}).to_string()
+    match client {
+        "codex" => "codex mcp add leanhop -- leanhop mcp".into(),
+        "claude" => "claude mcp add --transport stdio leanhop -- leanhop mcp".into(),
+        "hook" => {
+            let hook = json!({"type": "command", "command": "leanhop hook", "timeout": 5});
+            json!({"hooks": {"UserPromptSubmit": [{"hooks": [hook]}]}}).to_string()
+        }
+        _ => json!({
+            "mcpServers": {"leanhop": {"command": "leanhop", "args": ["mcp"]}}
+        })
+        .to_string(),
     }
 }
 
@@ -69,6 +76,23 @@ fn invoke(args: &Value, repo: Option<&str>) -> Result<Suggestion> {
         repo,
         None,
     )
+}
+
+fn prompt_tool() -> Value {
+    json!({
+        "name": "suggest_prompt",
+        "description": "Propose a focused coding brief. Show the candidate to the developer \
+                        alongside the original. Do not apply it or begin edits without their choice.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "prompt": {"type": "string", "minLength": 1, "maxLength": 65536}
+            },
+            "required": ["prompt"],
+            "additionalProperties": false
+        },
+        "annotations": {"readOnlyHint": true, "destructiveHint": false, "openWorldHint": false}
+    })
 }
 
 fn respond(req: &Value, ready: &mut bool, repo: Option<&str>) -> Option<Value> {
@@ -101,24 +125,19 @@ fn respond(req: &Value, ready: &mut bool, repo: Option<&str>) -> Option<Value> {
             })
         }
         _ if !*ready => return Some(error(id, -32002, "Initialize first")),
-        "tools/list" => json!({"tools":[{
-            "name":"suggest_prompt",
-            "description":"Propose a focused coding brief. Show the candidate to the developer alongside the original. Do not apply it or begin edits without their choice.",
-            "inputSchema":{"type":"object","properties":{"prompt":{"type":"string","minLength":1,"maxLength":65536}},"required":["prompt"],"additionalProperties":false},
-            "annotations":{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
-        }]}),
+        "tools/list" => json!({"tools": [prompt_tool()]}),
         "tools/call" => {
             if params["name"] != "suggest_prompt" {
                 return Some(error(id, -32602, "Unknown tool"));
             }
-            match invoke(&params["arguments"], repo) {
-                Ok(s) => {
-                    json!({"content":[{"type":"text","text":json!(s).to_string()}],"isError":false})
-                }
-                Err(_) => {
-                    json!({"content":[{"type":"text","text":"Provide one short prompt. If history is enabled, verify the local database settings."}],"isError":true})
-                }
-            }
+            let (text, failed) = match invoke(&params["arguments"], repo) {
+                Ok(suggestion) => (json!(suggestion).to_string(), false),
+                Err(_) => (
+                    "Provide one short prompt. If history is enabled, verify the local database settings.".into(),
+                    true,
+                ),
+            };
+            json!({"content": [{"type": "text", "text": text}], "isError": failed})
         }
         _ => return Some(error(id, -32601, "Method not found")),
     };

@@ -13,10 +13,10 @@ cargo clippy --locked --all-targets -- -D warnings
 | --- | --- |
 | [Prompts and MCP](prompts.rs) · [First run](first_use.rs) | Tool discovery, invalid messages, private hook input, CLI setup and demo files. |
 | [Trajectory](trajectory.rs) · [Single turns](analysis.rs) | Correction evidence, scope changes, telemetry gaps, partial logs and private text. |
-| [Replay](replay.rs) · [Delivery](delivery.rs) | Timeline, usage, missing counters, approval, dismissal and real Git diff fingerprints. |
+| [Replay](replay.rs) · [Delivery](delivery.rs) | Overlapping sessions, reused turn IDs, missing counters, review dismissal and real Git diff fingerprints. |
 | [Adapters](adapters.rs) · [CLI](cli.rs) | Input shapes, interrupted streams, exports and command behavior. |
 | [Advisor](advisor.rs) | Historical cutoff, eligibility, schema, destination and a loopback mock endpoint. |
-| [PostgreSQL](postgres.rs) | Transaction rollback, encrypted content, duplicate starts, deletion, invitations and group thresholds. |
+| [PostgreSQL](postgres.rs) | Transaction rollback, metadata-only lookups, encrypted content, concurrent retries, deletion, invitations and group thresholds. |
 | [Original lifecycle](lifecycle.rs) · [Recommendation examples](recommendations.rs) | The design fixtures and their limitations. These predate the code and check the illustrative examples separately. |
 
 ## Opt-in integration suite

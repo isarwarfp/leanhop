@@ -82,9 +82,9 @@ The [release page](https://github.com/isarwarfp/leanhop/releases) lists download
 
 | Component | Available now |
 | --- | --- |
-| [Rust library](src/lib.rs) and [CLI](src/main.rs) | Normalize JSON Lines, deduplicate events, reconstruct timelines and generate HTML and JSON. |
+| [Rust library](src/lib.rs) and [CLI commands](src/cli/mod.rs) | Normalize JSON Lines, deduplicate events, reconstruct timelines and generate HTML and JSON. |
 | [Personal history](src/store.rs) | PostgreSQL transactions, optional encrypted private content, replay and task deletion. |
-| [Coding tools](src/adapters.rs) | Wrapped Codex CLI execution and one-turn stream import for selected agent formats. No background monitoring. |
+| [Coding tools](src/adapters/providers.rs) | Wrapped Codex CLI execution and one-turn stream import for selected agent formats. No background monitoring. |
 | [Checks and delivery](src/integrations.rs) | Developer-reported checks, optional Git checkpoints, explicit Jira Cloud reads and GitHub PR refresh via `gh`. |
 | [Advice](src/advisor.rs) | Offline rules and an opt-in Chat Completions client. Review evidence, try a change and record feedback. |
 | [Dashboard](ui/) | Filter tasks, inspect individual events, compare brief variants, see incomplete coverage and export CSV. |

@@ -1,10 +1,25 @@
-# LeanHop architecture proposal
+# LeanHop architecture
 
-**Target design.** For implemented behavior use the [0.1 quick start](docs/QUICKSTART.md). The current CLI buffers one invocation, commits its normalized events in PostgreSQL and builds projections at report time. There is no automatic offline queue, OS key storage or backup service.
+## How the current code works
 
-**Decision requested** — start with a Rust library and CLI, a versioned event contract, PostgreSQL on the developer's machine, and offline JSON and HTML reports. Prove one path from requirement to merge with wrapped Codex CLI runs and an explicitly linked GitHub PR. PostgreSQL is the only required service for durable history and analysis. A bounded local queue covers short outages.
+The [Cargo package](Cargo.toml) builds a Rust library and a CLI. With default features disabled the library can still analyze logs, reconstruct tasks and render an offline dashboard. The CLI needs local PostgreSQL for durable history. See the [quick start](docs/QUICKSTART.md) and [test guide](tests/README.md).
 
-## Boundaries
+| When you change… | Start here | Keep this behavior |
+| --- | --- | --- |
+| A command or option | [Command routing](src/cli/mod.rs) and the corresponding handler in [src/cli](src/cli) | The [entry point](src/main.rs) only returns the command exit code. Offline paths work without database settings. |
+| A coding agent | [Capture](src/adapters.rs), [provider formats](src/adapters/providers.rs) and [allowed metadata](src/event/schema.rs) | One invocation per import. Missing usage stays unknown. |
+| Git, GitHub or Jira | [Connectors](src/integrations) | Bind observations to an explicit task. Compare changes only with a compatible baseline. |
+| Database writes | [Transactions](src/store/append.rs), [capture identity](src/store/capture.rs), [private content](src/store/crypto.rs) and [queries](queries) | Task locks cover duplicate checks and inserts. A retry either matches the prior evidence or fails. |
+| Session metrics | [Turns](src/report/turns.rs), [token accounting](src/report/usage.rs) and [delivery](src/report/delivery.rs) | Group by session and turn. Count overlapping time once. Preserve missing counters. |
+| Suggested next steps | [Evidence](src/trajectory/evidence.rs), [trajectory](src/trajectory.rs), [local advice](src/advisor.rs) and [model client](src/advisor/client.rs) | Show linked costs separately from hypotheses about what might help. Sending a model request requires explicit opt-in. |
+| An editor suggestion | [Prompt rules](src/prompt.rs), [editor commands](src/cli/editor.rs) and [MCP and hooks](src/cli/bridge.rs) | Keep the original request and let the developer decide whether to use the suggestion. |
+| A report or chart | [Report assembly](src/report.rs) and [dashboard assets](ui) | The same task data feeds JSON and standalone HTML. The dashboard runs embedded JavaScript locally. |
+
+The current CLI buffers an agent invocation until exit. A crash or failed database write can lose that invocation. There is no durable retry queue, OS key store or automatic backup service. The [migrations](migrations) define the live schema. The [team pilot](src/team.rs) listens on loopback and shares summaries, with a threshold of three distinct members in each category.
+
+## Future design
+
+The diagram and design sections below include proposals for outage recovery, separate team infrastructure and persistent projections. Track implementation in the [roadmap](ROADMAP.md).
 
 ```mermaid
 flowchart TD
@@ -71,7 +86,7 @@ Apply a field allowlist, path exclusions and secret filtering before persistence
 
 Use an OS credential store for task keys and authenticated encryption for private fields. Fail closed if key storage is unavailable. PostgreSQL metadata and exported reports can still be sensitive. Restrict local permissions, offer expiry and task deletion, remove derived findings and keys, and document that backups and standalone exports require separate cleanup. No promise of forensic erasure.
 
-Default exports omit private text. Require explicit selection to include it. Escape all displayed content, use local assets and disable scripts in the first HTML format. Keep GitHub, Jira and model credentials outside the event stream. No telemetry leaves the machine through LeanHop by default. The chosen agent still follows its own network policy.
+Default exports omit private text. Require explicit selection to include it. Escape all displayed content, use local assets and restrict script execution to the embedded dashboard code. Keep GitHub, Jira and model credentials outside the event stream. No telemetry leaves the machine through LeanHop by default. The chosen agent still follows its own network policy.
 
 ## Why Rust
 
@@ -79,7 +94,7 @@ Default exports omit private text. Require explicit selection to include it. Esc
 | --- | --- |
 | Rust, [clap](https://docs.rs/clap/latest/clap/) and [Serde](https://serde.rs/) | A distributable collector and typed library share one decoder. Rust involves more build and packaging work than a Python prototype. Parsing reliability and portability matter more here than CPU speed. |
 | PostgreSQL and the installed Git CLI | Straightforward transactions, local joins and familiar Git semantics. Use argument arrays, machine-readable output, no external diff tools or text conversion. Test paths, renames and working tree differences explicitly. |
-| [Askama](https://docs.rs/askama/latest/askama/), CSS and inline SVG | Static reports can include timelines, bar charts and expandable evidence without a running server or Node installation. Use escaped templates and accessible tables. |
+| Embedded HTML, JavaScript, CSS and inline SVG | Static reports can include timelines, bar charts and expandable evidence without a running server or Node installation. Use escaped templates and accessible tables. |
 | JSON Lines at the plugin boundary | A TypeScript editor extension or Python analysis notebook can integrate without linking Rust. Later, a TypeScript UI can consume the same report model if users need interactive comparisons. |
 
 Python is attractive for exploratory analysis and TypeScript for editor-native UX. Keep both optional. Revisit the stack if real plugin packaging or report iteration is the bottleneck. Managed hosting, a message broker and an always-on local collector each need a demonstrated use case.
