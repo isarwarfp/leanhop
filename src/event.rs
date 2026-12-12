@@ -1,7 +1,9 @@
-use anyhow::{bail, ensure, Context, Result};
+mod schema;
+
+use anyhow::{ensure, Context, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
@@ -35,6 +37,7 @@ pub fn label(s: &str) -> bool {
         && s.chars()
             .all(|c| c.is_alphanumeric() || " ·._@+/:#-".contains(c))
 }
+
 impl Event {
     pub fn new(task: &str, kind: &str, data: Value) -> Self {
         let now = Utc::now();
@@ -57,22 +60,27 @@ impl Event {
             text: None,
         }
     }
+
     pub fn time(&self) -> DateTime<Utc> {
         self.at.unwrap_or(self.received)
     }
+
     pub fn with_turn(mut self, session: &str, turn: &str) -> Self {
         self.session = Some(session.into());
         self.turn = Some(turn.into());
         self
     }
+
     pub fn user(mut self, text: Option<String>) -> Self {
         self.actor = "developer".into();
         self.text = text;
         self
     }
+
     pub fn field(&self, name: &str) -> &str {
         self.data[name].as_str().unwrap_or("")
     }
+
     pub fn normalize(&mut self) -> Result<()> {
         ensure!(
             self.v == "0.1" && self.seq > 0 && self.seq <= i64::MAX as u64,
@@ -96,84 +104,11 @@ impl Event {
             self.session.is_some() || self.turn.is_none(),
             "turn without session"
         );
-        let fields=match self.kind.as_str(){
- "task.started"=>"repo base clean private category brief compare",
- "issue.linked"=>"updated issue_ref",
- "requirement.recorded"=>"revision previous reason",
- "task.classified"=>"category brief",
- "session.started"=>"agent client_version native_ref state",
- "session.ended"=>"outcome",
- "prompt.submitted"=>"message origin revision classification",
- "turn.started"=>"requested_model time_basis",
- "turn.ended"=>"status",
- "model.observed"=>"model",
- "response.recorded"=>"status",
- "tool.started"|"tool.ended"=>"call category outcome",
- "edit.observed"=>"operation status call",
- "usage.reported"=>"scope scope_id basis semantics model input output reasoning cache_read cache_write series",
- "checkpoint.recorded"=>"revision base complete patch_ref added removed key_ref",
- "check.finished"=>"name target criterion result evidence",
- "intervention.recorded"=>"classification",
- "pr.linked"=>"repo pr head base opened_at",
- "review.recorded"=>"pr review state commit",
- "pr.merged"=>"pr result head base method",
- "capture.gap"=>"reason",
- "link.recorded"=>"relation",
- "suggestion.decided"|"suggestion.applied"=>"suggestion decision template",
- "advisor.used"=>"profile model input output status",
- _=>bail!("unsupported event kind")
- };
-        let data = self
-            .data
-            .as_object()
-            .context("event data must be an object")?;
-        let mut clean = json!({});
-        for key in fields.split_whitespace() {
-            let value = if self.kind == "task.started" && matches!(key, "category" | "brief") {
-                data.get(key).unwrap_or(&self.data["classification"][key])
-            } else {
-                &self.data[key]
-            };
-            if value.is_null() {
-                continue;
-            }
-            match key {
-                "clean" | "private" | "complete" | "compare" => {
-                    ensure!(value.is_boolean(), "invalid flag")
-                }
-                "revision" if self.kind == "checkpoint.recorded" => {
-                    ensure!(value.as_str().is_some_and(label), "invalid checkpoint")
-                }
-                "revision" | "previous" | "pr" | "input" | "output" | "reasoning"
-                | "cache_read" | "cache_write" | "added" | "removed" => ensure!(
-                    value.as_u64().is_some_and(|x| x <= 1_000_000_000_000),
-                    "invalid counter"
-                ),
-                _ => ensure!(
-                    value.as_str().is_some_and(label),
-                    "invalid metadata field {key}"
-                ),
-            }
-            clean[key] = value.clone();
-        }
-        if self.kind == "checkpoint.recorded" && self.data.get("keys").is_some() {
-            let keys = self.data["keys"].as_array().context("invalid patch")?;
-            ensure!(
-                keys.len() <= 50000
-                    && keys.iter().all(|v| {
-                        v.as_str().is_some_and(|s| {
-                            s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit())
-                        })
-                    }),
-                "invalid line hashes"
-            );
-            clean["keys"] = self.data["keys"].clone();
-        }
         ensure!(
             !self.kind.starts_with("turn.") || self.turn.is_some(),
             "turn identity required"
         );
-        self.data = clean;
+        self.data = schema::clean_data(&self.kind, &self.data)?;
         Ok(())
     }
 }

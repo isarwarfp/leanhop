@@ -98,7 +98,14 @@ pub fn events() -> Result<Vec<Event>> {
             if !(n % 9 == 2 && j == 0) {
                 add(
                     "usage.reported",
-                    json!({"input":1300+(n*647+j*731)%4100,"output":430+(n*327+j*53)%930,"scope":"turn","scope_id":format!("t{j}"),"semantics":"inclusive_io","basis":"delta"}),
+                    json!({
+                        "input": 1300 + (n * 647 + j * 731) % 4100,
+                        "output": 430 + (n * 327 + j * 53) % 930,
+                        "scope": "turn",
+                        "scope_id": format!("t{j}"),
+                        "semantics": "inclusive_io",
+                        "basis": "delta"
+                    }),
                     turn,
                     0,
                 )
