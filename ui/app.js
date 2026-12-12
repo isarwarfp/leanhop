@@ -48,6 +48,7 @@ const statuses = {
   Failed: colors[4],
 };
 const paths = {
+  Trajectory: "M2 19l5-8 5 4 8-11m-6 0h6v6",
   Overview: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   Tasks: "M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1",
   Usage: "M4 20v-7m8 7V4m8 16V9",
@@ -443,6 +444,7 @@ function showTask(index) {
     drawer = $("#drawer");
   const top = Math.max(1, ...t.turns.map((u) => total(u) ?? 0));
   drawer.innerHTML = `<header><h2>${esc(t.id)}</h2>${badge(t.status)}<button id="close" aria-label="Close task">✕</button></header><div class="details">
+ <button class="primary" id="view-path" data-index="${index}" style="margin-bottom:18px">See trajectory and next steps →</button>
  <div class="grid">${card("Observed tokens", `<h1>${tokenLabel(t)}</h1><p>${t.turns.filter(measured).length} of ${t.turns.length} turns</p>`)}${card("Turn time", `<h1>${time(t.active)}</h1><p>${time(t.wall)} elapsed</p>`)}</div>
  ${card(
    "Turn breakdown",
@@ -484,7 +486,7 @@ function render() {
   }
   $("#nav").innerHTML =
     "<small>Workspace</small>" +
-    ["Overview", "Tasks", "Usage", "Compare", "Insights"]
+    ["Overview", "Trajectory", "Tasks", "Usage", "Compare", "Insights"]
       .map(
         (p) =>
           `<button data-page="${p}" class="${p === page ? "active" : ""}" ${page === p ? 'aria-current="page"' : ""}>${icon(p)}${p}</button>`,
@@ -492,6 +494,7 @@ function render() {
       .join("");
   $("#title").textContent = {
     Overview: "Delivery overview",
+    Trajectory: "Task trajectory",
     Tasks: "Task explorer",
     Usage: "Token usage",
     Compare: "Compare outcomes",
@@ -499,7 +502,7 @@ function render() {
   }[page];
   $("#section").textContent = page;
   $("#subtitle").textContent =
-    `${rows.length} tasks${rows.length ? " · " + date(rows.reduce((a, t) => (a.at < t.at ? a : t)).at) + " – " + date(rows.reduce((a, t) => (a.at > t.at ? a : t)).at) : ""} · ${$("#agent").value ? "Includes all agents on matching tasks" : "All linked sessions"}`;
+    `${units(rows.length, "task")}${rows.length ? " · " + date(rows.reduce((a, t) => (a.at < t.at ? a : t)).at) + " – " + date(rows.reduce((a, t) => (a.at > t.at ? a : t)).at) : ""} · ${$("#agent").value ? "Includes all agents on matching tasks" : "All linked sessions"}`;
   const d = series();
   $("#content").innerHTML =
     page === "Tasks"
@@ -508,14 +511,36 @@ function render() {
         ? compare()
         : !rows.length
           ? '<div class="card empty"><h2>No matching tasks</h2><p>Change the filters or capture a task and generate a new report.</p></div>'
-          : page === "Insights"
-            ? insights()
-            : metrics(d) +
-              (page === "Usage"
-                ? usage()
-                : `<div class="pair">${chart(d)}${ring()}</div>${list(false)}`);
+          : page === "Trajectory"
+            ? pathView()
+            : page === "Insights"
+              ? insights()
+              : metrics(d) +
+                (page === "Usage"
+                  ? usage()
+                  : pathView() +
+                    `<div class="pair">${chart(d)}${ring()}</div>${list(false)}`);
 }
 document.addEventListener("click", (e) => {
+  if (e.target.closest("#copy-plan")) {
+    copyPlan();
+    return;
+  }
+  const point = e.target.closest("[data-turn]");
+  if (point) {
+    focusTurn = Number(point.dataset.turn);
+    render();
+    $(".picked")?.focus({ preventScroll: true });
+    return;
+  }
+  if (e.target.closest("#view-path")) {
+    selectPath(tasks[+$("#view-path").dataset.index]);
+    $("#drawer").close();
+    page = "Trajectory";
+    render();
+    window.scrollTo(0, 0);
+    return;
+  }
   const target = e.target.closest("[data-page],[data-metric],[data-task]");
   if (!target) return;
   const d = target.dataset;
@@ -535,6 +560,12 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("change", (e) => {
   if (e.target.tagName === "SELECT") {
+    if (e.target.id === "path-task") {
+      selectPath(tasks[+e.target.value]);
+      render();
+      $("#path-task").focus({ preventScroll: true });
+      return;
+    }
     if (e.target.id === "sort") sort = e.target.value;
     render();
   }
@@ -562,12 +593,16 @@ function tooltip(e) {
 }
 document.addEventListener("mouseover", tooltip);
 document.addEventListener("focusin", tooltip);
-document.addEventListener("scroll", () => (tip.hidden = true));
+document.addEventListener("scroll", () => {
+  const hovered = document.querySelector("[data-tip]:hover");
+  if (hovered) tooltip({ target: hovered });
+  else tip.hidden = true;
+});
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") tip.hidden = true;
 });
 window.addEventListener("resize", () => {
-  if (page === "Overview") render();
+  if (page === "Overview" || page === "Trajectory") render();
 });
 $("#export").onclick = () => {
   const field = (v) =>

@@ -12,7 +12,11 @@ use std::{
 };
 
 #[derive(Parser)]
-#[command(version, about)]
+#[command(
+    version,
+    about,
+    before_help = "Start here\n  leanhop demo                         Open a sample dashboard\n  leanhop analyze --agent codex --open run.jsonl\n                                       Inspect your own saved turn"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Action,
@@ -20,6 +24,12 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Open an offline dashboard with 32 fictional tasks. No setup required.
+    Demo {
+        /// Save the demo here without launching a browser.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
     /// Generate a local encryption key. Store it outside the checkout.
     Keygen,
     /// Create or update LeanHop tables on a local PostgreSQL database.
@@ -47,6 +57,30 @@ enum Action {
         resume: Option<String>,
         #[arg(long)]
         model: Option<String>,
+        /// Mark this prompt as a correction or a change to the scope.
+        #[arg(long,value_parser=["correction","scope-change"])]
+        reason: Option<String>,
+    },
+    /// Analyze one saved agent invocation on stdin without a database or network.
+    Analyze {
+        /// Saved JSONL file. Omit to read a pipeline from stdin.
+        file: Option<PathBuf>,
+        /// Open the report in your browser.
+        #[arg(long)]
+        open: bool,
+        #[arg(long,value_parser=["codex","qwen","claude","cursor","gemini","copilot"])]
+        agent: String,
+        #[arg(long, default_value = "local")]
+        task: String,
+        /// Count one developer prompt.
+        #[arg(long)]
+        submitted: bool,
+        /// Also save the standalone HTML dashboard to a new file.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Emit the full task as JSON on stdout.
+        #[arg(long)]
+        json: bool,
     },
     /// Import one agent turn from JSONL on stdin. Set --submitted for a developer turn.
     Capture {
@@ -57,6 +91,12 @@ enum Action {
         submitted: bool,
         #[arg(long)]
         session: Option<String>,
+        /// Stable ID for this invocation. Supply the same ID when retrying.
+        #[arg(long)]
+        capture_id: Option<String>,
+        /// Explicitly classify a developer-submitted turn.
+        #[arg(long,requires="submitted",value_parser=["correction","scope-change"])]
+        reason: Option<String>,
     },
     /// Record a named acceptance check.
     Check {
@@ -167,11 +207,23 @@ fn record(db: &mut Store, events: &[Event]) -> Result<()> {
     eprintln!("{} events stored", db.append(events)?);
     Ok(())
 }
-fn finish(db: &mut Store, start: &Event, capture: Capture, ok: bool) -> Result<()> {
-    let mut events = capture.finish(ok)?;
+fn finish(
+    db: &mut Store,
+    start: &Event,
+    mut events: Vec<Event>,
+    capture_id: Option<&str>,
+    reason: Option<&str>,
+) -> Result<()> {
+    if let Some(reason) = reason {
+        let prompt = events
+            .iter_mut()
+            .find(|e| e.kind == "prompt.submitted")
+            .context("missing developer prompt")?;
+        prompt.data["classification"] = json!(reason.replace('-', "_"));
+    }
     if start.data["compare"] == true {
-        let last = events.last().unwrap();
-        let turn = last.turn.as_deref().unwrap();
+        let last = events.last().context("missing turn events")?;
+        let turn = last.turn.as_deref().context("missing turn ID")?;
         let e = integrations::checkpoint(start, turn, false).unwrap_or_else(|_| {
             Event::new(
                 &start.task,
@@ -179,11 +231,23 @@ fn finish(db: &mut Store, start: &Event, capture: Capture, ok: bool) -> Result<(
                 json!({"reason":"checkpoint unavailable"}),
             )
         });
-        events.push(e.with_turn(last.session.as_deref().unwrap(), turn));
+        events.push(e.with_turn(last.session.as_deref().context("missing session ID")?, turn));
     }
-    record(db, &events)
+    if let Some(id) = capture_id {
+        let n = db.append_capture(&events, id)?;
+        eprintln!("{n} events stored");
+        Ok(())
+    } else {
+        record(db, &events)
+    }
 }
-fn run(db: &mut Store, start: &Event, resume: Option<String>, model: Option<String>) -> Result<u8> {
+fn run(
+    db: &mut Store,
+    start: &Event,
+    resume: Option<String>,
+    model: Option<String>,
+    reason: Option<&str>,
+) -> Result<u8> {
     if start.data["private"] == true {
         db.load(Some(&start.task), true)?;
     }
@@ -210,7 +274,12 @@ fn run(db: &mut Store, start: &Event, resume: Option<String>, model: Option<Stri
         .stdout(Stdio::piped())
         .spawn()
         .context("start codex exec")?;
-    let write = child.stdin.take().unwrap().write_all(prompt.as_bytes());
+    let mut pipe = child.stdin.take().context("missing Codex input pipe")?;
+    let output = child.stdout.take().context("missing Codex output pipe")?;
+    // Drain stdout while writing. A large prompt and a chatty startup can
+    // otherwise fill both pipes and block forever.
+    let input = prompt.clone();
+    let writer = std::thread::spawn(move || pipe.write_all(input.as_bytes()));
     let mut capture = Capture::start(
         &start.task,
         "codex",
@@ -219,14 +288,14 @@ fn run(db: &mut Store, start: &Event, resume: Option<String>, model: Option<Stri
         resume.as_deref(),
         start.data["private"] == true,
     );
-    let read = capture.read(BufReader::new(child.stdout.take().unwrap()), true);
+    let read = capture.read(BufReader::new(output), true);
+    let write = writer
+        .join()
+        .map_err(|_| anyhow::anyhow!("prompt writer stopped"))?;
     let status = child.wait()?;
-    let saved = finish(
-        db,
-        start,
-        capture,
-        status.success() && write.is_ok() && read.is_ok(),
-    );
+    let saved = capture
+        .finish(status.success() && write.is_ok() && read.is_ok())
+        .and_then(|events| finish(db, start, events, None, reason));
     if !status.success() {
         if let Err(err) = saved {
             eprintln!("capture unavailable: {err}")
@@ -253,9 +322,70 @@ fn team_request(path: &str, body: Value) -> Result<Value> {
         .map_err(|_| anyhow::anyhow!("team request failed"))?;
     Ok(response.into_json::<Value>()?)
 }
+mod output;
 fn main() -> Result<ExitCode> {
     let command = Cli::parse().command;
     match command {
+        Action::Demo { out } => {
+            let rows = reconstruct(&leanhop::demo::events()?, true)?;
+            let open = out.is_none();
+            output::html(out, open, &leanhop::dashboard(&rows, "Synthetic demo"))?;
+        }
+        Action::Analyze {
+            file,
+            open,
+            task,
+            agent,
+            submitted,
+            out,
+            json,
+        } => {
+            let analysis = match file {
+                Some(path) => leanhop::analyze(
+                    &task,
+                    &agent,
+                    submitted,
+                    BufReader::new(
+                        File::open(&path).with_context(|| format!("read {}", path.display()))?,
+                    ),
+                )?,
+                None => {
+                    use std::io::IsTerminal;
+                    ensure!(
+                        !io::stdin().is_terminal(),
+                        "provide a saved JSONL file or pipe one agent invocation into this command"
+                    );
+                    leanhop::analyze(&task, &agent, submitted, io::stdin().lock())?
+                }
+            };
+            if open || out.is_some() {
+                output::html(out, open, &analysis.html())?;
+            }
+            if json {
+                println!("{}", serde_json::to_string_pretty(analysis.task())?);
+            } else {
+                let t = &analysis.turn;
+                let count =
+                    |v: Option<u64>| v.map_or_else(|| "unknown".to_owned(), |n| n.to_string());
+                println!("{task} · {} · {} · model {}", t.agent, t.status, t.model);
+                println!(
+                    "Tokens  {} input · {} output · {} workflow",
+                    count(t.input),
+                    count(t.output),
+                    count(analysis.workflow_tokens)
+                );
+                println!(
+                    "Activity  {} developer hops · {} tool completions · {} edits · {} gaps",
+                    u8::from(t.hop),
+                    t.tools,
+                    t.edits,
+                    analysis.gaps
+                );
+                if analysis.workflow_tokens.is_none() {
+                    println!("Incomplete coverage. No workflow total can be inferred.");
+                }
+            }
+        }
         Action::Keygen => println!("{}", leanhop::store::new_key()),
         Action::Register => println!("{}", team_request("register", json!({}))?),
         Action::TeamStats => println!(
@@ -279,6 +409,10 @@ fn main() -> Result<ExitCode> {
                 Store::connect()?.load(task.as_deref(), private)?
             };
             events.retain(|e| task.as_ref().is_none_or(|t| t == &e.task));
+            ensure!(
+                task.is_none() || !events.is_empty(),
+                "no events for the requested task"
+            );
             let rows = reconstruct(&events, private || demo)?;
             let mode = if demo {
                 "Synthetic demo"
@@ -297,16 +431,7 @@ fn main() -> Result<ExitCode> {
             } else {
                 leanhop::report::dashboard_with_team(&rows, mode, stats.as_ref())
             };
-            let mut opts = fs::OpenOptions::new();
-            opts.write(true).create_new(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                opts.mode(0o600);
-            }
-            opts.open(&out)
-                .context("use a new report filename")?
-                .write_all(data.as_bytes())?;
+            output::save(&out, &data)?;
             eprintln!("{} tasks → {}", rows.len(), out.display());
         }
         action => {
@@ -358,31 +483,43 @@ fn main() -> Result<ExitCode> {
                     task,
                     resume,
                     model,
+                    reason,
                 } => {
                     let start = load(&mut db, &task)?;
-                    return Ok(ExitCode::from(run(&mut db, &start, resume, model)?));
+                    return Ok(ExitCode::from(run(
+                        &mut db,
+                        &start,
+                        resume,
+                        model,
+                        reason.as_deref(),
+                    )?));
                 }
                 Action::Capture {
                     task,
                     agent,
                     submitted,
                     session,
+                    capture_id,
+                    reason,
                 } => {
                     let start = load(&mut db, &task)?;
-                    let mut capture = Capture::start(
+                    let events = Capture::from_log(
                         &task,
                         &agent,
-                        submitted.then(String::new),
-                        None,
                         session.as_deref(),
-                        false,
-                    );
-                    // Receipt timing for a replay is not the time the agent spent working.
-                    if let Some(e) = capture.events.iter_mut().find(|e| e.kind == "turn.started") {
-                        e.data["time_basis"] = json!("import");
+                        submitted,
+                        io::stdin().lock(),
+                    )?;
+                    if capture_id.is_none() {
+                        eprintln!("Recording a new turn. Use --capture-id for safe retries.");
                     }
-                    capture.read(io::stdin().lock(), false)?;
-                    finish(&mut db, &start, capture, true)?
+                    finish(
+                        &mut db,
+                        &start,
+                        events,
+                        capture_id.as_deref(),
+                        reason.as_deref(),
+                    )?
                 }
                 Action::Check { task, name, result } => {
                     load(&mut db, &task)?;

@@ -42,3 +42,9 @@ The illustrative caps are 2,400 input and 400 output tokens per recommendation, 
 Select models with held-out tasks from the same category. Freeze each task at kickoff and hide its eventual solution, tests introduced later and review history. Compare rules alone, a local model and an approved hosted model under the same constraints. Test injection attempts, evidence fidelity and preservation of requirements before measuring quality, cost and latency.
 
 A proposal that saves one coding turn but breaks an acceptance check loses. Among comparable successful runs, report both human follow-ups and total tokens, including the advisor's input, output and retries. If one improves while the other worsens, display the trade-off. Keep incompatible model tokenizers separate for comparisons. See [measurement rules](MEASUREMENT.md).
+
+## Local operation in 0.1
+
+The Next time panel is deterministic and available without a model. Explicit correction links, separately recorded scope changes, failed checks and their reruns feed the plan. A high token count alone is a reason to inspect the point. A linked correction can include indispensable work. Copying a prompt never sends it. Edit the placeholders and validate it against the current requirements.
+
+The optional advisor receives the reviewed goal, category and limited summaries of eligible prior tasks, including available workflow and correction counts. The preview shows the actual outgoing evidence. The system prompt and protocol fields are added by the client. A profile can set `timeout_seconds` from 1 to 300. Local HTTP defaults to 120 seconds and remote HTTPS to 30. A timeout or invalid model response keeps the rules recommendation and makes advisor cost unknown.

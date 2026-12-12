@@ -37,8 +37,39 @@ const { pathToFileURL } = require("node:url");
         await p.evaluate(() => document.documentElement.scrollWidth),
         width,
       );
+      if (width <= 570) {
+        assert((await p.locator("aside").boundingBox()).height < 150);
+      }
       assert.equal(await p.locator(".column").count(), 12);
+      assert((await p.locator(".readout").textContent()).includes("60%"));
+      await p.locator('[data-turn="2"].stop').click();
+      assert(
+        (await p.locator(".readout").textContent()).includes(
+          "revised requirement",
+        ),
+      );
+      await p.getByRole("button", { name: "Previous turn" }).click();
+      assert((await p.locator(".readout").textContent()).includes("5,000 in"));
+      await p.locator(".brief summary").click();
+      assert(
+        (await p.locator(".brief p").textContent()).includes("comma_in_name"),
+      );
+      await p.locator("#copy-plan").click();
+      await p.waitForFunction(
+        () =>
+          document.querySelector("#feedback textarea") ||
+          document
+            .querySelector("#feedback")
+            .textContent.startsWith("Prompt copied"),
+      );
+      await p.locator(".source").click();
+      await p.locator("#view-path").click();
+      assert.equal(await p.locator("#title").textContent(), "Task trajectory");
+      await p.selectOption("#path-task", { index: 0 });
+      assert.equal(await p.locator("#path-task").inputValue(), "0");
+      await p.locator('nav [data-page="Overview"]').click();
       await p.locator('button[data-metric="Hops"]').click();
+      await p.locator(".column").first().scrollIntoViewIfNeeded();
       await p.locator(".column").first().hover();
       assert(await p.locator("#tip").isVisible());
       await p.locator('[data-page="Tasks"]').first().click();

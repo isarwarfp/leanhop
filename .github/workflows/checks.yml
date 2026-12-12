@@ -1,0 +1,70 @@
+name: Release checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: leanhop_test
+          POSTGRES_PASSWORD: ${{ github.run_id }}
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d leanhop_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Test the declared Rust version
+        run: |
+          rustup toolchain install 1.85.0 --profile minimal --component rustfmt,clippy
+          rustup override set 1.85.0
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
+          cargo build --locked
+      - name: Database, agent fixtures and replay
+        env:
+          LEANHOP_DATABASE_URL: host=127.0.0.1 port=5432 dbname=leanhop_test user=postgres password=${{ github.run_id }}
+        run: |
+          export LEANHOP_KEY="$(target/debug/leanhop keygen)"
+          cargo test --locked -- --include-ignored --test-threads=1
+      - name: Offline dashboard
+        run: |
+          target/debug/leanhop demo -o "$RUNNER_TEMP/demo.html"
+          cmp "$RUNNER_TEMP/demo.html" examples/leanhop-dashboard.html
+          npm install --prefix "$RUNNER_TEMP/ui" --ignore-scripts playwright-core@1.55.1
+          export NODE_PATH="$RUNNER_TEMP/ui/node_modules"
+          export CHROME_PATH="$(command -v google-chrome)"
+          node tests/browser/dashboard.cjs "$RUNNER_TEMP/demo.html"
+      - name: Build Linux binary
+        if: github.event_name != 'pull_request'
+        run: |
+          cargo build --locked --release
+          target/release/leanhop --version
+          target/release/leanhop demo -o "$RUNNER_TEMP/linux.html"
+          cmp "$RUNNER_TEMP/linux.html" examples/leanhop-dashboard.html
+          cp target/release/leanhop "$RUNNER_TEMP/leanhop"
+          cp LICENSE "$RUNNER_TEMP/"
+          tar -C "$RUNNER_TEMP" -czf leanhop-x86_64-linux.tar.gz leanhop LICENSE
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name != 'pull_request'
+        with:
+          name: leanhop-linux
+          path: leanhop-x86_64-linux.tar.gz
+          if-no-files-found: error
+          retention-days: 7

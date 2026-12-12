@@ -1,29 +1,64 @@
 # LeanHop
 
-**Fewer tokens. Fewer hops. Better code.**
+**See which turn cost the most and what to change in your next prompt.**
 
-LeanHop is a Rust library and CLI for understanding how an AI-assisted task reached delivery. Record the brief, collect agent turns and token counts, link tests and reviews, then use earlier tasks to suggest a better starting point.
+LeanHop is a local Rust library and CLI for AI-assisted development. Follow a task from its first prompt to the merged change, separate corrections from new requirements, and turn the evidence into a better starting brief.
 
-[Try the dashboard](#try-it-without-credentials) · [Run a real task](docs/QUICKSTART.md) · [Review the ten development cycles](docs/REVIEWS.md)
+[Download the offline demo](https://github.com/isarwarfp/leanhop/raw/refs/heads/main/examples/leanhop-dashboard.html) · [Record a real task](docs/QUICKSTART.md) · [How measurements work](docs/MEASUREMENT.md)
 
-![LeanHop dashboard showing usage and delivery on synthetic tasks](docs/dashboard.png)
+![LeanHop task trajectory with a linked correction, a scope change and a suggested next prompt](docs/dashboard.png)
 
-## Try it without credentials
-
-Download [the demo HTML](https://github.com/isarwarfp/leanhop/raw/refs/heads/main/examples/leanhop-dashboard.html) and open the saved file in a browser. It contains 32 fictional tasks and works offline. Select **Tasks**, search for **orders** and open the row. The second turn used 6,000 of 10,000 recorded tokens. The third turn addressed a new requirement. The report separates these two types of follow-up.
-
-Build with Rust 1.85+ and Cargo. The following commands run without a database or model. The first build may download dependencies.
+## Start in two commands
 
 ```sh
-git clone https://github.com/isarwarfp/leanhop.git
-cd leanhop
-cargo build --locked
-cargo test --locked
-cargo run --locked -- report --demo -o /tmp/leanhop-demo.html
-cargo run --locked -- report --input examples/orders.jsonl --json -o /tmp/leanhop-orders.json
+brew install isarwarfp/tap/leanhop
+leanhop demo
 ```
 
-Open the HTML file locally. Choose a new output path on each run. LeanHop refuses to overwrite an existing report.
+The demo opens a standalone HTML file in your browser. No database, account or AI key is required. On a headless machine, use `leanhop demo -o demo.html` and open the file locally. You can also download the HTML above without installing anything.
+
+The demo contains 32 fictional tasks. The **orders** graph starts on turn two. It used 6,000 of the 10,000 observed tokens, and a developer linked it to a correction. The third turn changed the scope. Select each point to see its prompt and usage. Open **Preview the next prompt** to see how to bring the failed CSV check into the first request. The graph cannot establish how many tokens a different prompt would save.
+
+## Try one of your own agent logs
+
+```sh
+leanhop analyze --agent codex --submitted --open run.jsonl
+```
+
+Use a saved JSONL stream for **one** invocation. Omit `--submitted` for an automated turn. Use `--json` for a machine-readable task, or pipe the log in on stdin. The analyzer works offline. It retains metadata such as thread IDs and excludes prompt and response content. Keep real reports private.
+
+The [quick start](docs/QUICKSTART.md) covers supported formats, private history, Codex execution, acceptance checks, PR evidence and recommendations. Run `leanhop init` on your local LeanHop database after an upgrade to apply migrations.
+
+## Use the Rust library
+
+Pin the first release in an existing Cargo project.
+
+```sh
+cargo add leanhop --git https://github.com/isarwarfp/leanhop.git --tag v0.1.0
+```
+
+```rust
+use std::io;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let run = leanhop::analyze("fix-42", "codex", true, io::stdin().lock())?;
+    println!("Workflow tokens: {:?}", run.workflow_tokens);
+    println!("Tool completions: {}", run.turn.tools);
+    Ok(())
+}
+```
+
+Missing usage is `None`. For longer sessions use `parse_stream`, `reconstruct` and `dashboard`. Run `cargo doc --no-deps --open` in the LeanHop checkout for API documentation.
+
+## Install from source
+
+With Rust 1.85+ and Cargo, install the CLI directly from the release tag.
+
+```sh
+cargo install --locked --git https://github.com/isarwarfp/leanhop.git --tag v0.1.0 leanhop
+```
+
+The [release page](https://github.com/isarwarfp/leanhop/releases) lists downloadable builds and checksums. The Homebrew package comes from the maintainer's own tap. The Rust dependency uses the Git tag.
 
 ## What works in 0.1
 

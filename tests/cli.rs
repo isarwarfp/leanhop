@@ -103,12 +103,58 @@ esac
         0,
     );
     invoke(&["run", &id], "fail", 7);
-    invoke(&["run", &id], "private-canary", 0);
+    invoke(&["run", &id, "--reason", "correction"], "private-canary", 0);
     invoke(
-        &["capture", &id, "--agent", "qwen", "--submitted"],
+        &[
+            "capture",
+            &id,
+            "--agent",
+            "qwen",
+            "--submitted",
+            "--capture-id",
+            "turn-1",
+        ],
         r#"{"type":"result","usage":{"input_tokens":4,"output_tokens":3}}"#,
         0,
     );
+    invoke(
+        &[
+            "capture",
+            &id,
+            "--agent",
+            "qwen",
+            "--submitted",
+            "--capture-id",
+            "turn-1",
+        ],
+        r#"{"type":"result","usage":{"input_tokens":4,"output_tokens":3}}"#,
+        0,
+    );
+    invoke(
+        &[
+            "capture",
+            &id,
+            "--agent",
+            "qwen",
+            "--submitted",
+            "--capture-id",
+            "turn-1",
+        ],
+        r#"{"type":"result","usage":{"input_tokens":8,"output_tokens":3}}"#,
+        1,
+    );
+    let mismatch = cli()
+        .env("LEANHOP_KEY", leanhop::store::new_key())
+        .args(["note", &id, "clarification"])
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut mismatch = mismatch;
+    writeln!(mismatch.stdin.take().unwrap(), "do not mix keys").unwrap();
+    let failed = mismatch.wait_with_output().unwrap();
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("unable to decrypt"));
     invoke(&["check", &id, "round_trip", "fail"], "", 0);
     invoke(&["note", &id, "correction"], "include an example", 0);
     invoke(&["check", &id, "round_trip", "pass"], "", 0);
@@ -141,6 +187,8 @@ esac
     let rows: Value = serde_json::from_str(&data).unwrap();
     let row = &rows[0];
     assert_eq!(row["hops"], 3);
+    assert_eq!(row["trajectory"]["linked_tokens"], 15);
+    assert_eq!(row["trajectory"]["nodes"][1]["label"], "Correction");
     assert_eq!(row["observed_tokens"], 22);
     assert_eq!(row["reviews"], 1);
     assert_eq!(row["tips"].as_array().unwrap().len(), 1);

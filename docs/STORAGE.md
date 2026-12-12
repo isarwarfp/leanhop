@@ -1,8 +1,8 @@
 # Storage and learning over time
 
-**Target design.** The current schema is in [personal storage](../migrations/001.sql) and [team storage](../migrations/002.sql). Events and encrypted text share a row. Analytical projections are calculated on demand. Retention scheduling, encrypted pending records and managed backups remain planned.
+**Current implementation.** See [personal storage](../migrations/001.sql), [team storage](../migrations/002.sql) and [capture receipts](../migrations/003.sql). In a single [PostgreSQL transaction](https://www.postgresql.org/docs/current/tutorial-transactions.html), LeanHop checks tombstones and the invocation ID, writes its receipt and appends the turn. This also serializes concurrent retries on the same task. Events and encrypted text share a row. Analytical projections are calculated on demand. Retention scheduling, encrypted pending records and managed backups remain planned.
 
-**Proposal** — use PostgreSQL for both personal history and the optional team workspace. Each developer keeps a local database. A [team deployment](TEAMS.md) has its own database of approved summaries. The goal is to compare tasks across months or years while capture continues. Database age alone is a poor selection criterion. The decisive factors are how many writers will operate, which histories need to be joined and whether developers accept a database service.
+**Decision for 0.1** — use PostgreSQL for both personal history and the optional team workspace. Each developer keeps a local database. A [team deployment](TEAMS.md) has its own database of approved summaries. The goal is to compare tasks across months or years while capture continues. Database age alone is a poor selection criterion. The decisive factors are how many writers will operate, which histories need to be joined and whether developers accept a database service.
 
 ## Alternatives
 
@@ -10,6 +10,7 @@
 | --- | --- | --- |
 | [SQLite](https://www.sqlite.org/whentouse.html) | Embedded, low setup, good for long personal histories. A single writer at a time is often fine for one CLI. | Prefer it if zero-service installation becomes the strongest requirement. Do not maintain two backends in v1. |
 | [PostgreSQL](https://www.postgresql.org/docs/current/mvcc-intro.html) | Concurrent transactions, joins across projects and sessions, relational constraints and [JSONB](https://www.postgresql.org/docs/current/datatype-json.html) for evolving event details. | Recommended given the focus on historical analysis and independent collectors. Requires installation, upgrades, durable storage and recovery procedures. |
+| [ClickHouse](https://clickhouse.com/docs/intro) | A potential analytical replica for wide scans over many teams and time ranges. | Defer. First measure query plans, p95 report and write latency, event volume and the cost of constructing HTML. A second store cannot fix client rendering. If scans dominate after indexing and rollups, benchmark a projection of consented summaries, including deletion propagation and freshness checks. |
 | [DuckDB](https://duckdb.org/docs/current/connect/concurrency) | Exploratory scans of exported, de-identified snapshots. | Consider later for offline experiments if analytical reads interfere with ingestion. Avoid another copy of sensitive content by default. |
 | [pgvector](https://github.com/pgvector/pgvector) | Optional similarity search within PostgreSQL. | Defer until a benchmark shows useful matches missed by structured filters. Similar prompts may have different constraints. Embeddings also need consent, versioning and deletion. |
 

@@ -32,6 +32,9 @@ pub fn checkpoint(start: &Event, revision: &str, commit: bool) -> Result<Event> 
         key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()),
         "invalid comparison key"
     );
+    let mut tag = Hmac::<Sha256>::new_from_slice(key.as_bytes()).unwrap();
+    tag.update(format!("leanhop-key-v1\0{}", start.task).as_bytes());
+    let key_ref = crate::hex(&tag.finalize().into_bytes());
     let mut args = vec![
         "diff",
         "--no-color",
@@ -91,7 +94,7 @@ pub fn checkpoint(start: &Event, revision: &str, commit: bool) -> Result<Event> 
     Ok(Event::new(
         &start.task,
         "checkpoint.recorded",
-        json!({"revision":revision,"base":base,"complete":complete,"keys":keys,"added":adds,"removed":deletes}),
+        json!({"revision":revision,"base":base,"complete":complete,"keys":keys,"key_ref":key_ref,"added":adds,"removed":deletes}),
     ))
 }
 fn jira_text(v: &Value, s: &mut String) {

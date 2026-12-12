@@ -44,7 +44,17 @@ pub fn evidence(tasks: &[Value], current: &Value, limit: usize) -> Value {
             .map(|x| &x["title"])
             .take(3)
             .collect();
-        facts.push(json!({"ref":format!("f{}",facts.len()+1),"status":t["status"],"corrections":t["corrections"],"hops":t["hops"],"checks":t["checks"],"passed":t["passed"],"suggestions":rules}));
+        facts.push(json!({
+            "ref":format!("f{}",facts.len()+1),
+            "status":t["status"],
+            "corrections":t["corrections"],
+            "hops":t["hops"],
+            "checks":t["checks"],
+            "passed":t["passed"],
+            "workflow_tokens":t["workflow_tokens"],
+            "correction_tokens":t["trajectory"]["linked_tokens"],
+            "suggestions":rules
+        }));
     }
     json!({"category":current["category"],"prior":facts})
 }
@@ -130,9 +140,17 @@ pub fn ask(
             <= options["max_input_tokens"].as_u64().unwrap_or(0).min(32000) as usize,
         "input exceeds conservative byte budget"
     );
+    let timeout = match profile.get("timeout_seconds") {
+        Some(v) => v
+            .as_u64()
+            .filter(|s| (1..=300).contains(s))
+            .context("timeout_seconds must be 1 through 300")?,
+        None if url.scheme() == "http" => 120,
+        None => 30,
+    };
     let client = ureq::AgentBuilder::new()
         .redirects(0)
-        .timeout(Duration::from_secs(30))
+        .timeout(Duration::from_secs(timeout))
         .build();
     let mut req = client.post(url.as_str());
     if url.scheme() == "https" {
@@ -146,7 +164,10 @@ pub fn ask(
         .map_err(|_| anyhow!("advisor request failed"))?;
     ensure!(response.status() == 200, "advisor rejected request");
     use std::io::Read;
-    let answer: Value = serde_json::from_reader(response.into_reader().take(262144))?;
+    let mut buf = Vec::new();
+    response.into_reader().take(262145).read_to_end(&mut buf)?;
+    ensure!(buf.len() <= 262144, "advisor response exceeds 256 KiB");
+    let answer: Value = serde_json::from_slice(&buf)?;
     ensure!(
         answer["usage"]["completion_tokens"]
             .as_u64()

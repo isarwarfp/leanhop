@@ -30,7 +30,7 @@ pub struct Event {
 }
 
 pub fn label(s: &str) -> bool {
-    !s.is_empty()
+    !s.trim().is_empty()
         && s.len() <= 160
         && s.chars()
             .all(|c| c.is_alphanumeric() || " ·._@+/:#-".contains(c))
@@ -103,7 +103,7 @@ impl Event {
  "task.classified"=>"category brief",
  "session.started"=>"agent client_version native_ref state",
  "session.ended"=>"outcome",
- "prompt.submitted"=>"message origin revision",
+ "prompt.submitted"=>"message origin revision classification",
  "turn.started"=>"requested_model time_basis",
  "turn.ended"=>"status",
  "model.observed"=>"model",
@@ -111,7 +111,7 @@ impl Event {
  "tool.started"|"tool.ended"=>"call category outcome",
  "edit.observed"=>"operation status call",
  "usage.reported"=>"scope scope_id basis semantics model input output reasoning cache_read cache_write series",
- "checkpoint.recorded"=>"revision base complete patch_ref added removed",
+ "checkpoint.recorded"=>"revision base complete patch_ref added removed key_ref",
  "check.finished"=>"name target criterion result evidence",
  "intervention.recorded"=>"classification",
  "pr.linked"=>"repo pr head base opened_at",
@@ -177,23 +177,52 @@ impl Event {
         Ok(())
     }
 }
-pub fn parse_stream(reader: impl std::io::BufRead) -> Result<Vec<Event>> {
+// Limit allocation before reading an entire untrusted JSONL record. A producer
+// may continue after a long line, so drain that line before reading the next.
+pub(crate) fn read_record(
+    reader: &mut impl std::io::BufRead,
+    line: &mut Vec<u8>,
+) -> std::io::Result<Option<bool>> {
+    use std::io::{BufRead, Read};
+    const LIMIT: usize = 4_000_000;
+    line.clear();
+    let size = reader
+        .by_ref()
+        .take((LIMIT + 1) as u64)
+        .read_until(b'\n', line)?;
+    if size == 0 {
+        return Ok(None);
+    }
+    if line.last() == Some(&b'\n') {
+        line.pop();
+        return Ok(Some(true));
+    }
+    if size <= LIMIT {
+        return Ok(Some(true));
+    }
+    reader.skip_until(b'\n')?;
+    Ok(Some(false))
+}
+
+/// Decode and validate normalized JSON Lines. Unknown payload fields are discarded.
+pub fn parse_stream(mut reader: impl std::io::BufRead) -> Result<Vec<Event>> {
     let mut out = vec![];
-    for (n, line) in reader.lines().enumerate() {
-        let line = line?;
+    let mut bytes = Vec::new();
+    let mut n = 0;
+    while let Some(within_limit) = read_record(&mut reader, &mut bytes)? {
+        let line_number = n + 1;
+        n += 1;
+        ensure!(within_limit, "oversized record at line {line_number}");
+        let line = std::str::from_utf8(&bytes)
+            .with_context(|| format!("invalid encoding at line {line_number}"))?;
         if line.trim().is_empty() {
             continue;
         }
-        ensure!(
-            line.len() <= 4_000_000,
-            "oversized record at line {}",
-            n + 1
-        );
-        let mut event: Event = serde_json::from_str(&line)
-            .map_err(|_| anyhow::anyhow!("invalid event at line {}", n + 1))?;
+        let mut event: Event = serde_json::from_str(line)
+            .map_err(|_| anyhow::anyhow!("invalid event at line {}", line_number))?;
         event
             .normalize()
-            .with_context(|| format!("invalid record at line {}", n + 1))?;
+            .with_context(|| format!("invalid record at line {}", line_number))?;
         out.push(event);
     }
     Ok(out)

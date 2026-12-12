@@ -1,12 +1,19 @@
 # Using LeanHop locally
 
+For a first look, run `leanhop demo`. For a saved single turn, run `leanhop analyze --agent codex --submitted --open run.jsonl`. Both commands work offline with no PostgreSQL setup. Choose an agent from the table below. Use the agent's JSONL event output. The standalone report has no original run time. To avoid opening a browser, use `-o my-report.html` instead of `--open`.
+
+### A better second prompt
+
+Record why you are following up as you go. For a corrective Codex turn, pipe the next prompt into `leanhop run work-42 --reason correction`. For a changed target use `--reason scope-change`. These labels are your assessment. Use either an explicit prompt label or a separate note for the same intervention to avoid counting it twice. The Trajectory tab separates each case, highlights the largest measured turn and offers a prompt to copy and edit. No prompt is sent automatically.
+
 ## 1. Set up a private database
 
-Use an existing local PostgreSQL server with a dedicated personal database. PostgreSQL 16 was used for development. Run the following in the project directory on macOS or Linux. Skip database creation if your administrator already provided one. LeanHop accepts local sockets and loopback database hosts only.
+Use an existing local PostgreSQL server with a dedicated personal database. PostgreSQL 16 was used for development. On macOS or Linux, start from an installed CLI or build it from the checkout. Skip database creation if your administrator already provided one. LeanHop accepts local sockets and loopback database hosts only.
 
 ```sh
-cargo build --locked
-export PATH="$PWD/target/debug:$PATH"
+# Only when building from the checkout
+# cargo build --locked
+# export PATH="$PWD/target/debug:$PATH"
 createdb leanhop
 export LEANHOP_DATABASE_URL="host=/tmp dbname=leanhop user=$(whoami)"
 leanhop init
@@ -48,10 +55,10 @@ An optional `--evidence EVENT_ID` on a correction links the failed check from th
 ### Other coding clients
 
 ```sh
-leanhop capture work-42 --agent qwen --submitted < one-turn.jsonl
+leanhop capture work-42 --agent qwen --submitted --capture-id turn-01 < one-turn.jsonl
 ```
 
-Supply one line-delimited JSON object per event and **one invocation per import**. Use `--submitted` only for a developer-initiated turn and `--session ID` to bind a known session. Repeating this command creates a new invocation. Use normalized `import` for idempotent replay. Imports use receipt time and leave turn duration unknown. No hooks are installed.
+Supply one line-delimited JSON object per event and **one invocation per import**. Use `--submitted` only for a developer-initiated turn and `--session ID` to bind a known session. Reuse a stable `--capture-id` only for retries of the same invocation within that task. An identical normalized replay stores zero new events. Changed normalized observations conflict. Raw text, ingestion time and checkout state are excluded from the comparison. Omit the ID only when each run should count as a new invocation. Add `--reason correction` or `--reason scope-change` to label a submitted turn. Use normalized `import` for multi-turn replay. Imports use receipt time and leave turn duration unknown. No hooks are installed.
 
 | Agent value | Accepted input subset |
 | --- | --- |

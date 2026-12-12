@@ -81,13 +81,58 @@ impl Store {
         ))
     }
     pub fn init(&mut self) -> Result<()> {
-        self.0
-            .batch_execute(include_str!("../migrations/001.sql"))?;
-        self.0
-            .batch_execute(include_str!("../migrations/002.sql"))?;
+        let mut tx = self.0.transaction()?;
+        tx.batch_execute(include_str!("../migrations/001.sql"))?;
+        tx.batch_execute(include_str!("../migrations/002.sql"))?;
+        tx.batch_execute(include_str!("../migrations/003.sql"))?;
+        tx.commit()?;
         Ok(())
     }
+
+    /// Store one metadata-only agent log with a caller-provided invocation ID.
+    /// A retry with the same normalized evidence returns zero. Conflicting
+    /// observations for that ID fail without changing the existing history.
+    pub fn append_capture(&mut self, events: &[Event], id: &str) -> Result<usize> {
+        use sha2::{Digest, Sha256};
+        ensure!(label(id), "invalid capture ID");
+        let first = events.first().context("missing events")?;
+        ensure!(
+            events
+                .iter()
+                .all(|e| e.task == first.task && e.text.is_none()),
+            "expected one metadata-only task"
+        );
+        let turn = events
+            .iter()
+            .find(|e| e.kind == "turn.started")
+            .and_then(|e| e.turn.as_ref())
+            .context("missing turn")?;
+        ensure!(
+            events.iter().filter(|e| e.kind == "turn.started").count() == 1
+                && events
+                    .iter()
+                    .all(|e| e.turn.as_ref().is_none_or(|t| t == turn)),
+            "expected one turn"
+        );
+        let mut hash = Sha256::new();
+        // Ignore local timestamps, random IDs and checkout changes on retry.
+        for mut e in events.iter().filter(|e| e.source != "cli").cloned() {
+            e.normalize()?;
+            if e.kind == "usage.reported" && e.field("scope_id") == turn {
+                e.data["scope_id"] = Value::Null;
+            }
+            let session = e.session.as_ref().filter(|s| *s != turn);
+            hash.update(serde_json::to_vec(&(
+                &e.source, session, &e.kind, &e.actor, &e.data,
+            ))?);
+        }
+        let fingerprint = crate::hex(&hash.finalize());
+        self.write(events, Some((id, &fingerprint)))
+    }
     pub fn append(&mut self, events: &[Event]) -> Result<usize> {
+        self.write(events, None)
+    }
+    fn write(&mut self, events: &[Event], receipt: Option<(&str, &str)>) -> Result<usize> {
         let mut batch = unique(events)?;
         let mut tx = self.0.transaction()?;
         let tasks = batch
@@ -101,6 +146,37 @@ impl Store {
                     .is_none(),
                 "deleted task ID cannot be replayed"
             );
+        }
+        if let Some((id, digest)) = receipt {
+            let task = &batch[0].task;
+            if let Some(existing) = tx.query_opt(
+                "SELECT fingerprint FROM leanhop_captures WHERE task=$1 AND capture_id=$2",
+                &[task, &id],
+            )? {
+                ensure!(
+                    existing.get::<_, String>(0) == digest,
+                    "capture ID already used for different evidence"
+                );
+                return Ok(0);
+            }
+            tx.execute(
+                "INSERT INTO leanhop_captures(task,capture_id,fingerprint) VALUES ($1,$2,$3)",
+                &[task, &id, &digest],
+            )?;
+        }
+        // Verify the existing key before adding more private text. Mixed-key
+        // histories would be unreadable even with the original key.
+        for task in batch
+            .iter()
+            .filter(|e| e.text.is_some())
+            .map(|e| &e.task)
+            .collect::<std::collections::BTreeSet<_>>()
+        {
+            if let Some(r)=tx.query_opt("SELECT event_id,sealed FROM leanhop_events WHERE task=$1 AND sealed IS NOT NULL ORDER BY ordinal LIMIT 1",&[task])?{
+                let id:String=r.get(0);
+                let body:Vec<u8>=r.get(1);
+                open(&body,&format!("{task}\n{id}"))?;
+            }
         }
         let mut count = 0;
         for e in &mut batch {
@@ -148,6 +224,7 @@ impl Store {
             tx.execute("DELETE FROM leanhop_events WHERE task=$1", &[&task])? > 0,
             "unknown task"
         );
+        tx.execute("DELETE FROM leanhop_captures WHERE task=$1", &[&task])?;
         tx.execute("INSERT INTO leanhop_deleted(task) VALUES($1)", &[&task])?;
         tx.commit()?;
         Ok(())

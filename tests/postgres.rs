@@ -38,6 +38,46 @@ fn transactions_replay_deletion_and_protected_content() {
     assert!(db.append(&[e]).is_err());
 }
 #[test]
+#[ignore = "requires an isolated local database"]
+fn concurrent_capture_retries_share_one_receipt_and_distinct_turns_survive() {
+    use leanhop::adapters::Capture;
+    let id = Uuid::new_v4().to_string();
+    let mut store = Store::connect().unwrap();
+    store.init().unwrap();
+    store
+        .append(&[Event::new(&id, "task.started", json!({}))])
+        .unwrap();
+    let make = |n| {
+        let input = json!({"type":"turn.completed","usage":{"input_tokens":60,"output_tokens":n}})
+            .to_string();
+        Capture::from_log(&id, "codex", None, true, input.as_bytes()).unwrap()
+    };
+    let writes: usize = std::thread::scope(|s| {
+        let workers = (0..4)
+            .map(|_| {
+                s.spawn(|| {
+                    let mut db = Store::connect().unwrap();
+                    db.append_capture(&make(5), "capture-1").unwrap()
+                })
+            })
+            .collect::<Vec<_>>();
+        workers.into_iter().map(|w| w.join().unwrap()).sum()
+    });
+    assert_eq!(writes, 5);
+    assert!(store.append_capture(&make(6), "capture-1").is_err());
+    let total = |db: &mut Store| {
+        leanhop::reconstruct(&db.load(Some(&id), false).unwrap(), false).unwrap()[0]
+            ["workflow_tokens"]
+            .clone()
+    };
+    assert_eq!(total(&mut store), 65);
+    assert_eq!(store.append_capture(&make(5), "capture-2").unwrap(), 5);
+    assert_eq!(total(&mut store), 130);
+    store.forget(&id).unwrap();
+    assert!(store.append_capture(&make(5), "capture-2").is_err());
+}
+
+#[test]
 #[ignore = "uses the isolated team tables"]
 fn team_invites_are_single_use_and_cross_team_access_is_rejected() {
     use leanhop::team::*;

@@ -67,6 +67,63 @@ pub fn distance(a: &Value, b: &Value) -> Option<f64> {
     (union > 0).then(|| 1.0 - shared as f64 / union as f64)
 }
 
+/// Index each failure once. A passing rerun closes all outstanding failures
+/// with that name. Keep the references for auditing the suggested experiment.
+fn suggestions(events: &[Event]) -> Vec<Value> {
+    let mut pending = BTreeMap::<&str, Vec<&Event>>::new();
+    let mut corrections = BTreeMap::new();
+    let mut scope = None;
+    let mut tips = Vec::new();
+    for e in events {
+        match e.kind.as_str() {
+            "intervention.recorded" if e.field("classification") == "correction" => {
+                for id in &e.refs {
+                    corrections.entry(id).or_insert(e);
+                }
+            }
+            "requirement.recorded" if e.field("reason") == "scope_change" => {
+                scope.get_or_insert(e);
+            }
+            "prompt.submitted" if e.field("classification") == "scope_change" => {
+                scope.get_or_insert(e);
+            }
+            "check.finished" if !e.field("name").is_empty() => {
+                let name = e.field("name");
+                match e.field("result") {
+                    "fail" => pending.entry(name).or_default().push(e),
+                    "pass" => {
+                        for failure in pending.remove(name).into_iter().flatten() {
+                            let note = corrections
+                                .get(&failure.id)
+                                .filter(|n| n.time() >= failure.time());
+                            let detail = if note.is_some() {
+                                "A developer linked a correction before a passing rerun. Include the failing example in the next brief."
+                            } else {
+                                "A failed check later passed. Try specifying the expected behavior before the first edit."
+                            };
+                            tips.push(json!({
+                                "title":format!("Move {name} into the opening checks"),
+                                "detail":detail,
+                                "evidence":[Some(&failure.id),note.map(|n|&n.id),Some(&e.id)]
+                            }));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(change) = scope {
+        tips.push(json!({
+            "title":"Clarify scope before the first edit",
+            "detail":"A later requirement changed the target. Ask which cases are included before starting a similar task.",
+            "evidence":[change.id]
+        }));
+    }
+    tips
+}
+
 fn task(events: &[Event], private: bool) -> Value {
     let first = &events[0];
     let latest = |k: &str| events.iter().rev().find(|e| e.kind == k);
@@ -122,13 +179,28 @@ fn task(events: &[Event], private: bool) -> Value {
         });
     let mut turns = vec![];
     let mut intervals = vec![];
+    let mut boundaries_complete = true;
+    let mut started = BTreeSet::new();
     for ((session, id), rows) in grouped {
         let find = |k: &str| rows.iter().rev().find(|e| e.kind == k).copied();
         let Some(begin) = find("turn.started") else {
+            if rows.iter().any(|e| {
+                matches!(
+                    e.kind.as_str(),
+                    "prompt.submitted" | "turn.ended" | "usage.reported"
+                )
+            }) {
+                boundaries_complete = false;
+            }
             continue;
         };
+        started.insert((session, id));
         let finish = find("turn.ended");
         let status = finish.map_or("incomplete", |e| e.field("status"));
+        boundaries_complete &= rows.iter().filter(|e| e.kind == "turn.started").count() == 1
+            && rows.iter().filter(|e| e.kind == "turn.ended").count() == 1
+            && matches!(status, "completed" | "failed")
+            && finish.is_some_and(|e| e.time() >= begin.time());
         let duration = finish.and_then(|e| {
             if begin.field("time_basis") == "import" || e.time() < begin.time() {
                 return None;
@@ -152,6 +224,7 @@ fn task(events: &[Event], private: bool) -> Value {
         let patch = find("checkpoint.recorded");
         let drift = patch.zip(delivery).and_then(|(p, d)| {
             if p.data["complete"] != true
+                || p.data["key_ref"] != d.data["key_ref"]
                 || p.field("base").is_empty()
                 || p.field("base") != start.field("base")
                 || p.field("base") != d.field("base")
@@ -163,15 +236,31 @@ fn task(events: &[Event], private: bool) -> Value {
         let hop = rows
             .iter()
             .any(|e| e.kind == "prompt.submitted" && e.actor == "developer");
-        turns.push(json!({"id":id,"session":session,"at":begin.time(),"status":status,"seconds":duration,
- "hop":hop,"agent":sessions.get(session).unwrap_or(&"Unknown"),"model":model,"requested":begin.data["requested_model"],
- "input":pair.map(|p|p.0),"output":pair.map(|p|p.1),"distance":drift,
- "prompt":prompt.and_then(|p|if private{p.text.as_ref()}else{None}),
- "tools":rows.iter().filter(|e|e.kind=="tool.ended").count(),
- "edits":rows.iter().filter(|e|e.kind=="edit.observed").count(),
- "added":patch.and_then(|p|p.data["added"].as_u64()),"removed":patch.and_then(|p|p.data["removed"].as_u64())}));
+        turns.push((
+            begin.time(),
+            json!({
+                "id": id,
+                "session": session,
+                "at": begin.time(),
+                "status": status,
+                "seconds": duration,
+                "hop": hop,
+                "agent": sessions.get(session).unwrap_or(&"Unknown"),
+                "model": model,
+                "requested": begin.data["requested_model"],
+                "input": pair.map(|p|p.0),
+                "output": pair.map(|p|p.1),
+                "distance": drift,
+                "prompt": prompt.filter(|_|private).and_then(|p|p.text.as_ref()),
+                "tools": rows.iter().filter(|e|e.kind=="tool.ended").count(),
+                "edits": rows.iter().filter(|e|e.kind=="edit.observed").count(),
+                "added": patch.and_then(|p|p.data["added"].as_u64()),
+                "removed": patch.and_then(|p|p.data["removed"].as_u64())
+            }),
+        ));
     }
-    turns.sort_by_key(|t| t["at"].as_str().unwrap().to_string());
+    turns.sort_by_key(|(at, _)| *at);
+    let turns: Vec<Value> = turns.into_iter().map(|(_, value)| value).collect();
     intervals.sort();
     let mut active = 0;
     let mut prev = None;
@@ -184,37 +273,14 @@ fn task(events: &[Event], private: bool) -> Value {
         .iter()
         .filter(|e| e.kind == "check.finished")
         .collect();
-    let mut tips = vec![];
-    for (n, e) in checks.iter().enumerate() {
-        if e.field("result") != "fail" {
-            continue;
-        }
-        if let Some(ok) = checks[n + 1..]
-            .iter()
-            .find(|x| x.field("name") == e.field("name") && x.field("result") == "pass")
-        {
-            let confirmed = events.iter().find(|c| {
-                c.kind == "intervention.recorded"
-                    && c.field("classification") == "correction"
-                    && c.refs.contains(&e.id)
-                    && c.time() <= ok.time()
-            });
-            tips.push(json!({"title":format!("Move {} into the opening checks",e.field("name")),
- "detail":if confirmed.is_some(){"A developer linked a correction before a passing rerun. Include the failing example in the next brief."}else{"A failed check later passed. Try specifying the expected behavior before the first edit."},
- "evidence":[Some(&e.id),confirmed.map(|v|&v.id),Some(&ok.id)]}));
-        }
-    }
-    if let Some(change) = events
-        .iter()
-        .find(|e| e.kind == "requirement.recorded" && e.field("reason") == "scope_change")
-    {
-        tips.push(json!({"title":"Clarify scope before the first edit","detail":"A later requirement changed the target. Ask which cases are included before starting a similar task.","evidence":[change.id]}));
-    }
+    let tips = suggestions(events);
     let measured: Vec<_> = turns
         .iter()
         .filter_map(|u| Some(u["input"].as_u64()? + u["output"].as_u64()?))
         .collect();
-    let observed = (!measured.is_empty()).then(|| measured.iter().sum::<u64>());
+    let observed = (!measured.is_empty())
+        .then(|| measured.iter().try_fold(0u64, |sum, n| sum.checked_add(*n)))
+        .flatten();
     let advisor: Option<u64> =
         events
             .iter()
@@ -225,14 +291,19 @@ fn task(events: &[Event], private: bool) -> Value {
             });
     let count = |name: &str| events.iter().filter(|e| e.kind == name).count();
     let orphaned = events.iter().any(|e| {
-        e.kind == "usage.reported"
-            && !turns
-                .iter()
-                .any(|u| u["id"] == json!(e.turn) && u["session"] == json!(e.session))
+        matches!(
+            e.kind.as_str(),
+            "usage.reported" | "prompt.submitted" | "turn.ended"
+        ) && !e
+            .session
+            .as_deref()
+            .zip(e.turn.as_deref())
+            .is_some_and(|pair| started.contains(&pair))
     });
     let complete = measured.len() == turns.len()
         && !turns.is_empty()
         && count("capture.gap") == 0
+        && boundaries_complete
         && !orphaned;
     let workflow = if complete {
         observed.zip(advisor).and_then(|(a, b)| a.checked_add(b))
@@ -248,15 +319,53 @@ fn task(events: &[Event], private: bool) -> Value {
     } else {
         "Open"
     };
-    json!({"observed_tokens":observed,"advisor_tokens":advisor,"workflow_tokens":workflow,"usage_complete":complete,"measured_turns":measured.len(),"id":first.task,"category":class.data["category"].as_str().unwrap_or("Unclassified"),"brief":class.data["brief"],
- "repo":start.data["repo"],"at":start.time(),"last":end.time(),"status":status,"approved":approved,
- "wall":(end.time()-start.time()).num_seconds().max(0),"active":if turns.iter().any(|u|u["seconds"].is_number()){Some(active)}else{None},
- "hops":turns.iter().filter(|t|t["hop"]==true).count(),"turns":turns,"sessions":sessions.len(),"prompts":count("prompt.submitted"),
- "checks":checks.len(),"passed":checks.iter().filter(|e|e.field("result")=="pass").count(),
- "corrections":events.iter().filter(|e|e.kind=="intervention.recorded"&&e.field("classification")=="correction").count(),
- "gaps":count("capture.gap"),"reviews":reviews.len(),"tips":tips,"events":timeline})
+    let trajectory = crate::trajectory::build(events, &turns, observed, complete);
+    let corrections = events
+        .iter()
+        .filter(|e| {
+            matches!(
+                e.kind.as_str(),
+                "intervention.recorded" | "prompt.submitted"
+            ) && e.field("classification") == "correction"
+        })
+        .count();
+    let active = turns
+        .iter()
+        .any(|u| u["seconds"].is_number())
+        .then_some(active);
+    json!({
+        "trajectory":trajectory,
+        "observed_tokens":observed,
+        "advisor_tokens":advisor,
+        "workflow_tokens":workflow,
+        "usage_complete":complete,
+        "measured_turns":measured.len(),
+        "id":first.task,
+        "category":class.data["category"].as_str().unwrap_or("Unclassified"),
+        "brief":class.data["brief"],
+        "repo":start.data["repo"],
+        "at":start.time(),
+        "last":end.time(),
+        "status":status,
+        "approved":approved,
+        "wall":(end.time()-start.time()).num_seconds().max(0),
+        "active":active,
+        "hops":turns.iter().filter(|t|t["hop"]==true).count(),
+        "turns":turns,
+        "sessions":sessions.len(),
+        "prompts":count("prompt.submitted"),
+        "checks":checks.len(),
+        "passed":checks.iter().filter(|e|e.field("result")=="pass").count(),
+        "corrections":corrections,
+        "gaps":count("capture.gap"),
+        "reviews":reviews.len(),
+        "tips":tips,
+        "events":timeline
+    })
 }
 
+/// Reconstruct tasks from validated observations. Duplicate events are counted
+/// once. Set `private` only when intentionally exporting plaintext content.
 pub fn reconstruct(events: &[Event], private: bool) -> Result<Vec<Value>> {
     let mut tasks: BTreeMap<String, Vec<Event>> = BTreeMap::new();
     for mut e in unique(events)? {
@@ -265,10 +374,20 @@ pub fn reconstruct(events: &[Event], private: bool) -> Result<Vec<Value>> {
     }
     let mut rows = vec![];
     for (_, mut events) in tasks {
+        anyhow::ensure!(
+            events.iter().filter(|e| e.kind == "task.started").count() <= 1,
+            "conflicting task starts"
+        );
         events.sort_by_key(|e| (e.time(), e.received));
         rows.push(task(&events, private));
     }
-    rows.sort_by(|a, b| b["at"].as_str().cmp(&a["at"].as_str()));
+    rows.sort_by_cached_key(|t| {
+        std::cmp::Reverse(
+            t["at"]
+                .as_str()
+                .and_then(|s| s.parse::<chrono::DateTime<chrono::Utc>>().ok()),
+        )
+    });
     Ok(rows)
 }
 
@@ -283,6 +402,8 @@ pub fn dashboard_with_team(tasks: &[Value], mode: &str, team: Option<&Value>) ->
         .replace('&', "\\u0026");
     include_str!("../ui/index.html")
         .replace("/*STYLE*/", include_str!("../ui/style.css"))
+        .replace("/*TRAJECTORY_STYLE*/", include_str!("../ui/trajectory.css"))
+        .replace("/*TRAJECTORY*/", include_str!("../ui/trajectory.js"))
         .replace("/*LOGIC*/", include_str!("../ui/app.js"))
         .replace("/*DATA*/", &data)
 }
