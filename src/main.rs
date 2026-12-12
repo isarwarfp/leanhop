@@ -24,6 +24,30 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Suggest a better prompt. Read it on stdin to keep it out of shell history.
+    Suggest {
+        /// Opt into aggregate evidence for this project in local PostgreSQL.
+        #[arg(long)]
+        repo: Option<String>,
+        /// Override the inferred category to match your own taxonomy.
+        #[arg(long)]
+        category: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print the setup command or JSON for a coding tool. Never edits settings.
+    Connect {
+        #[arg(value_parser=["codex","claude","cursor","hook","mcp"])]
+        client: String,
+    },
+    /// Serve the read-only suggest_prompt MCP tool over stdio.
+    Mcp {
+        /// Enable aggregate history for this repository only.
+        #[arg(long)]
+        repo: Option<String>,
+    },
+    /// Handle a Codex or Claude Code UserPromptSubmit hook without blocking.
+    Hook,
     /// Open an offline dashboard with 32 fictional tasks. No setup required.
     Demo {
         /// Save the demo here without launching a browser.
@@ -322,10 +346,53 @@ fn team_request(path: &str, body: Value) -> Result<Value> {
         .map_err(|_| anyhow::anyhow!("team request failed"))?;
     Ok(response.into_json::<Value>()?)
 }
+mod bridge;
 mod output;
 fn main() -> Result<ExitCode> {
     let command = Cli::parse().command;
     match command {
+        Action::Connect { client } => println!("{}", bridge::setup(&client)),
+        Action::Hook => {
+            let input = stdin_text().unwrap_or_default();
+            println!("{}", bridge::hook(&input));
+        }
+        Action::Mcp { repo } => {
+            bridge::serve(io::stdin().lock(), io::stdout().lock(), repo.as_deref())?
+        }
+        Action::Suggest {
+            repo,
+            category,
+            json,
+        } => {
+            use std::io::IsTerminal;
+            let input = if io::stdin().is_terminal() {
+                eprintln!("What do you want to build? Type your prompt and press return.");
+                let mut line = String::new();
+                io::stdin().read_line(&mut line)?;
+                line
+            } else {
+                stdin_text()?
+            };
+            let draft = bridge::proposal(input.trim_end(), repo.as_deref(), category.as_deref())?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&draft)?);
+            } else {
+                if draft.history.merged > 0 {
+                    eprintln!(
+                        "{} similar merged tasks · {} had failed checks · {} had scope changes",
+                        draft.history.merged,
+                        draft.history.with_failed_check,
+                        draft.history.with_scope_change
+                    );
+                }
+                if draft.additions.is_empty() {
+                    eprintln!("Your prompt already covers scope and checks.");
+                } else {
+                    eprintln!("Suggested prompt · review before use");
+                }
+                println!("{}", draft.candidate);
+            }
+        }
         Action::Demo { out } => {
             let rows = reconstruct(&leanhop::demo::events()?, true)?;
             let open = out.is_none();

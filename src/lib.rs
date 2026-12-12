@@ -14,6 +14,7 @@ pub mod demo;
 pub mod event;
 #[cfg(feature = "full")]
 pub mod integrations;
+pub mod prompt;
 pub mod report;
 #[cfg(feature = "full")]
 pub mod store;

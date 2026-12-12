@@ -127,3 +127,48 @@ fn incomplete_task_does_not_contribute_misleading_total() {
         None
     );
 }
+
+#[test]
+#[ignore = "uses an isolated local database"]
+fn prompt_tips_only_count_merged_tasks_in_the_selected_project_and_category() {
+    let mut store = Store::connect().unwrap();
+    store.init().unwrap();
+    let repo = Uuid::new_v4().to_string();
+    for i in 0..4 {
+        let task = Uuid::new_v4().to_string();
+        let mut items = vec![
+            Event::new(
+                &task,
+                "task.started",
+                json!({"repo":if i==1{"another"}else{&repo},"category":if i==2{"feature"}else{"bug_fix"}}),
+            ),
+            Event::new(
+                &task,
+                "check.finished",
+                json!({"name":"secret-check","result":"fail"}),
+            ),
+            Event::new(
+                &task,
+                "check.finished",
+                json!({"name":"secret-check","result":"fail"}),
+            ),
+            Event::new(
+                &task,
+                "requirement.recorded",
+                json!({"revision":2,"reason":"scope_change"}),
+            ),
+        ];
+        if i != 3 {
+            items.push(Event::new(&task, "pr.merged", json!({"pr":123})));
+        }
+        store.append(&items).unwrap();
+    }
+    let h = store.prompt_history(&repo, "bug_fix").unwrap();
+    assert_eq!(
+        (h.merged, h.with_failed_check, h.with_scope_change),
+        (1, 1, 1)
+    );
+    let s = leanhop::prompt::suggest("Fix parser", "bug_fix", h);
+    assert!(s.candidate.contains("which cases"));
+    assert!(!serde_json::to_string(&s).unwrap().contains("secret-check"));
+}

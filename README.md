@@ -19,6 +19,20 @@ The demo opens a standalone HTML file in your browser. No database, account or A
 
 The demo contains 32 fictional tasks. The **orders** graph starts on turn two. It used 6,000 of the 10,000 observed tokens, and a developer linked it to a correction. The third turn changed the scope. Select each point to see its prompt and usage. Open **Preview the next prompt** to see how to bring the failed CSV check into the first request. The graph cannot establish how many tokens a different prompt would save.
 
+## Improve a prompt before coding
+
+Run `leanhop suggest` and type a request. For example, “Add CSV export for orders” gets a suggestion to test commas, quotes and empty fields. The original request stays intact.
+
+For suggestions in chat, use one of the following.
+
+```sh
+codex mcp add leanhop -- leanhop mcp
+claude mcp add --transport stdio leanhop -- leanhop mcp
+leanhop connect cursor
+```
+
+The Cursor command prints JSON to merge into `.cursor/mcp.json`. Ask the agent to use LeanHop to improve a brief before editing. [Connect an editor](docs/CONNECT.md) covers automatic tips for Codex and Claude Code, optional project history and privacy.
+
 ## Try one of your own agent logs
 
 ```sh
@@ -86,7 +100,7 @@ Default reports omit private text but contain task IDs and metadata. Treat expor
 
 ## Further reading
 
-- [Current tests](tests/README.md) and [roadmap](ROADMAP.md)
+- [Current tests](tests/README.md), [release process](docs/RELEASE.md) and [roadmap](ROADMAP.md)
 - [Measurement definitions](docs/MEASUREMENT.md), [event contract](contracts/EVENT_MODEL.md) and [research](docs/RESEARCH.md)
 - [Advisor configuration](docs/RECOMMENDATIONS.md) and [integration notes](docs/INTEGRATIONS.md)
 - [Product vision](PRODUCT_VISION.md), [target architecture](ARCHITECTURE.md), [storage design](docs/STORAGE.md) and [team design](docs/TEAMS.md)

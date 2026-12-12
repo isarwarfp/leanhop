@@ -179,7 +179,9 @@ impl Event {
 }
 // Limit allocation before reading an entire untrusted JSONL record. A producer
 // may continue after a long line, so drain that line before reading the next.
-pub(crate) fn read_record(
+/// Read one JSONL record into a reusable buffer. Returns `None` at EOF
+/// and `Some(false)` when the record exceeded the limit and was discarded.
+pub fn read_record(
     reader: &mut impl std::io::BufRead,
     line: &mut Vec<u8>,
 ) -> std::io::Result<Option<bool>> {
