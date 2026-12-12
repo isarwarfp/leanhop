@@ -31,10 +31,10 @@ The [quick start](docs/QUICKSTART.md) covers supported formats, private history,
 
 ## Use the Rust library
 
-Pin the first release in an existing Cargo project.
+For analysis and reports, use the lightweight build. It has no database, networking or CLI dependencies.
 
 ```sh
-cargo add leanhop --git https://github.com/isarwarfp/leanhop.git --tag v0.1.0
+cargo add leanhop --no-default-features --git https://github.com/isarwarfp/leanhop.git --tag v0.1.0
 ```
 
 ```rust
@@ -48,7 +48,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Missing usage is `None`. For longer sessions use `parse_stream`, `reconstruct` and `dashboard`. Run `cargo doc --no-deps --open` in the LeanHop checkout for API documentation.
+Missing usage is `None`. Omit `--no-default-features` for PostgreSQL, the model client and delivery integrations.
+
+Use a current stable compiler. On Rust 1.85 with an older workspace, prefix the add command with `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback` so [Cargo selects compatible versions](https://doc.rust-lang.org/edition-guide/rust-2024/cargo-resolver.html). New Rust 2024 workspaces use the version-aware resolver automatically.
+
+For longer sessions use `parse_stream`, `reconstruct` and `dashboard`. Run `cargo doc --no-deps --open` in the LeanHop checkout for API documentation.
 
 ## Install from source
 

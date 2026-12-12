@@ -35,6 +35,7 @@ fn missing_approval_identity_is_not_evidence() {
     assert_eq!(reconstruct(&events, false).unwrap()[0]["approved"], false)
 }
 #[test]
+#[cfg(feature = "full")]
 fn real_git_changed_lines_match_the_landed_patch_without_leaking_source() {
     use std::{fs, process::Command};
     let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());

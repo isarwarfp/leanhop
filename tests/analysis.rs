@@ -1,6 +1,10 @@
 use leanhop::{analyze, parse_stream, reconstruct, Event};
-use serde_json::{json, Value};
+use serde_json::json;
+#[cfg(feature = "full")]
+use serde_json::Value;
+#[cfg(feature = "full")]
 use std::io::Write;
+#[cfg(feature = "full")]
 use std::process::{Command, Stdio};
 
 const CODEX: &[u8] = br#"{"type":"thread.started","thread_id":"thread-12"}
@@ -104,6 +108,7 @@ fn fractional_timestamps_sort_chronologically() {
     assert_eq!(row["turns"][0]["id"], "first");
 }
 #[test]
+#[cfg(feature = "full")]
 fn offline_cli_json_matches_html_and_refuses_overwrite() {
     let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
     let run = || {

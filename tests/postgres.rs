@@ -1,3 +1,5 @@
+#![cfg(feature = "full")]
+
 use leanhop::{Event, Store};
 use serde_json::json;
 use uuid::Uuid;

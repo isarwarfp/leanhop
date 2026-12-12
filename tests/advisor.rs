@@ -1,3 +1,5 @@
+#![cfg(feature = "full")]
+
 use leanhop::{advisor, parse_stream, reconstruct, Event};
 use serde_json::{json, Value};
 
