@@ -50,6 +50,31 @@ pub fn category(prompt: &str) -> &'static str {
     }
 }
 
+fn acceptance_check(category: &str, lower: &str) -> &'static str {
+    match category {
+        "bug_fix" => {
+            "Reproduce the failure first. Add a regression test that fails before the fix \
+             and passes afterwards."
+        }
+        "refactor" => {
+            "Capture existing behavior with a focused test, then rerun it after the refactor."
+        }
+        "data_export" if contains(lower, &["csv"]) => {
+            "Check a CSV round trip with commas, quotes and empty fields."
+        }
+        "data_export" => {
+            "Verify a round trip with empty fields and identifiers that start with zero."
+        }
+        "database" => {
+            "Exercise the migration on disposable data and verify the existing records still load."
+        }
+        "performance" => {
+            "Measure the same workload before and after the change and confirm the results still match."
+        }
+        _ => "Confirm the expected result with one concrete example and a focused check.",
+    }
+}
+
 /// Suggest a short extension to a coding request. Original requirements stay intact.
 /// Advice is heuristic. No text from earlier prompts is interpolated.
 pub fn suggest(prompt: &str, category: &str, history: History) -> Suggestion {
@@ -81,15 +106,7 @@ pub fn suggest(prompt: &str, category: &str, history: History) -> Suggestion {
         ],
     );
     if !tests {
-        let check=match category {
-            "bug_fix"=>"Reproduce the failure first. Add a regression test that fails before the fix and passes afterwards.",
-            "refactor"=>"Capture existing behavior with a focused test, then rerun it after the refactor.",
-            "data_export" if contains(&lower,&["csv"])=>"Check a CSV round trip with commas, quotes and empty fields.",
-            "data_export"=>"Verify a round trip with empty fields and identifiers that start with zero.",
-            "database"=>"Exercise the migration on disposable data and verify the existing records still load.",
-            "performance"=>"Measure the same workload before and after the change and confirm the results still match.",
-            _=>"Confirm the expected result with one concrete example and a focused check.",
-        };
+        let check = acceptance_check(category, &lower);
         if history.with_failed_check > 0 && category != "bug_fix" {
             additions.push(format!(
                 "Start with the acceptance check before editing. {check}"
