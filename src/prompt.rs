@@ -105,8 +105,10 @@ pub fn suggest(prompt: &str, category: &str, history: History) -> Suggestion {
             "without",
         ],
     );
-    if !tests {
-        let check = acceptance_check(category, &lower);
+    // A proposed brief may return through a hook or another editor. A rule's
+    // wording need not contain any of the keywords that initially triggered it.
+    let check = acceptance_check(category, &lower);
+    if !tests && !prompt.contains(check) {
         if history.with_failed_check > 0 && category != "bug_fix" {
             additions.push(format!(
                 "Start with the acceptance check before editing. {check}"
@@ -123,7 +125,9 @@ pub fn suggest(prompt: &str, category: &str, history: History) -> Suggestion {
         } else {
             "Keep the change focused on the request. Ask about ambiguous behavior before broadening it."
         };
-        additions.push(line.to_owned());
+        if !prompt.contains(line) {
+            additions.push(line.to_owned());
+        }
     }
     let candidate = if additions.is_empty() {
         prompt.to_string()

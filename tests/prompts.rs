@@ -12,6 +12,36 @@ fn original_intent_is_preserved_and_already_specific_prompts_do_not_expand() {
         clear
     );
 }
+
+#[test]
+fn applying_the_helper_twice_preserves_the_first_brief() {
+    let prompts = [
+        "Fix a parser crash",
+        "Refactor billing",
+        "Export orders to CSV",
+        "Import orders",
+        "Build a database migration",
+        "Optimize startup",
+        "Add a button",
+        "Summarize receipts",
+    ];
+    let prior = History {
+        merged: 4,
+        with_failed_check: 1,
+        with_scope_change: 2,
+    };
+    for history in [History::default(), prior] {
+        for original in prompts {
+            let suggest = |text| prompt::suggest(text, prompt::category(text), history);
+            let first = suggest(original);
+            assert!(!first.additions.is_empty(), "{original}");
+            let second = suggest(&first.candidate);
+            assert!(second.additions.is_empty(), "{original}");
+            assert_eq!(second.candidate, first.candidate, "{original}");
+        }
+    }
+}
+
 #[test]
 fn hook_skips_conversation_and_never_promotes_raw_text() {
     assert!(prompt::hook("yes").is_none());

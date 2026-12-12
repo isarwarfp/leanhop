@@ -36,6 +36,12 @@ One automated benchmark invocation maps to one turn. No human prompt count can b
 
 The corpus runs in normal tests without external services. To independently recheck the archived data, run `python3 tests/public/verify_sources.py` with curl and network access. The script compares both SHA-256 digests per run and the extracted fields. It never executes a recorded command or writes raw trajectories into the checkout. See the [Requests trajectory](https://swe-bench-submissions.s3.amazonaws.com/bash-only/20260219_mini-v2.0.0_gpt-5-2-codex/trajs/psf__requests-1142/psf__requests-1142.traj.json) and its [evaluation](https://swe-bench-submissions.s3.amazonaws.com/bash-only/20260219_mini-v2.0.0_gpt-5-2-codex/logs/psf__requests-1142/report.json).
 
+## Repeated prompt suggestions
+
+We passed each distinct public issue description to the offline prompt helper twice. The released v0.1.0 helper added text a second time for four of six issues, totaling 518 extra characters. With the fix, the second pass preserved all six candidates exactly. Five of six issues received a suggestion on the first pass. The complete benchmark prompts already contained instructions and received no additions. Character counts do not measure token savings.
+
+Run `cargo build --locked` and then `python3 tests/public/verify_sources.py --leanhop target/debug/leanhop` to recheck the original issue text in memory. The local rule engine receives the description through standard input. The test verifies preservation and a stable second pass. It never submits a prompt to an AI service.
+
 ## A separate test with an actual merge
 
 [semver PR 241](https://github.com/dtolnay/semver/pull/241) contains a regression test followed by the implementation. In a disposable clone, `test_less_than` failed at [35d918d](https://github.com/dtolnay/semver/commit/35d918d334cdecc9725e217f460b90f478b5dabd) and passed at [5742fc2](https://github.com/dtolnay/semver/commit/5742fc2f584dc14b46199d797de65305fe9b5144). Both revisions fail an unrelated parse-error string comparison on Rust 1.85. All 31 tests passed after the fix on Rust 1.52.0, using the project's compiler compatibility settings and a local workaround to link old Rust archives on modern macOS.

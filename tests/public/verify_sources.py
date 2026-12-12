@@ -1,4 +1,5 @@
 """Verify the public source files and reduce them to numeric evidence only."""
+import argparse
 import hashlib
 import json
 import subprocess
@@ -47,15 +48,37 @@ def download(path):
     ])
 
 
-def verify():
+def check_brief(binary, trace):
+    """Treat the public issue as data. Only the local deterministic helper runs."""
+    messages = json.loads(trace)["messages"]
+    original = next(m["content"] for m in messages if m.get("role") == "user")
+    start = original.index("<pr_description>") + len("<pr_description>")
+    issue = original[start:original.index("</pr_description>", start)].strip()
+
+    def suggest(text):
+        output = subprocess.check_output(
+            [binary, "suggest", "--json"], input=text, text=True, timeout=10
+        )
+        return json.loads(output)["candidate"]
+
+    first = suggest(issue)
+    if not first.startswith(issue) or suggest(first) != first:
+        raise ValueError("The helper dropped the original or repeated advice")
+
+
+def verify(binary=None):
     for expected in json.loads((ROOT / "runs.json").read_text()):
         run, issue = expected["run"], expected["issue"]
         trace = download(f"{run}/trajs/{issue}/{issue}.traj.json")
         report = download(f"{run}/logs/{issue}/report.json")
         if reduce_run(run, issue, trace, report) != expected:
             raise ValueError(f"Upstream data changed for {run}/{issue}")
+        if binary:
+            check_brief(binary, trace)
         print(f"Verified {run}/{issue}")
 
 
 if __name__ == "__main__":
-    verify()
+    args = argparse.ArgumentParser(description=__doc__)
+    args.add_argument("--leanhop", type=Path, help="also check the built local prompt helper")
+    verify(args.parse_args().leanhop)
