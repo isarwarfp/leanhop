@@ -10,6 +10,7 @@ use tiny_http::{Method, Request, Response, Server};
 fn hash(s: &str) -> String {
     crate::hex(&Sha256::digest(s))
 }
+
 pub fn invite(db: &mut Store, team: &str, member: &str) -> Result<String> {
     ensure!(label(team) && label(member), "invalid team or member");
     let key = new_key();
@@ -19,6 +20,7 @@ pub fn invite(db: &mut Store, team: &str, member: &str) -> Result<String> {
     )?;
     Ok(key)
 }
+
 pub fn revoke(db: &mut Store, team: &str, member: &str) -> Result<()> {
     ensure!(
         db.0.execute(
@@ -29,6 +31,7 @@ pub fn revoke(db: &mut Store, team: &str, member: &str) -> Result<()> {
     );
     Ok(())
 }
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Share {
@@ -41,6 +44,7 @@ pub struct Share {
     pub passed: u64,
     pub corrections: u64,
 }
+
 pub fn summary(t: &Value, work: String) -> Result<Share> {
     // Reuse the same completeness logic as the dashboard, including advisor overhead.
     let total = t["workflow_tokens"].as_u64();
@@ -55,12 +59,18 @@ pub fn summary(t: &Value, work: String) -> Result<Share> {
         corrections: t["corrections"].as_u64().unwrap_or(0),
     })
 }
+
 pub fn operation(store: &mut Store, token: &str, path: &str, body: &[u8]) -> Result<Value> {
     let mut tx = store.0.transaction()?;
     let key = hash(token);
     if path == "/register" {
         let next = new_key();
-        ensure!(tx.execute("UPDATE leanhop_members SET active=true, token_hash=$1 WHERE token_hash=$2 AND NOT active",&[&hash(&next),&key])?==1,"invalid invitation");
+        let updated = tx.execute(
+            "UPDATE leanhop_members SET active = true, token_hash = $1
+             WHERE token_hash = $2 AND NOT active",
+            &[&hash(&next), &key],
+        )?;
+        ensure!(updated == 1, "invalid invitation");
         tx.commit()?;
         return Ok(json!({"member_token":next}));
     }
@@ -84,16 +94,28 @@ pub fn operation(store: &mut Store, token: &str, path: &str, body: &[u8]) -> Res
                 && s.tokens.unwrap_or(0) <= 1_000_000_000_000,
             "invalid summary"
         );
-        ensure!(tx.execute("INSERT INTO leanhop_shares(team,member,work,summary) VALUES ($1,$2,$3,$4) ON CONFLICT(team,work) DO UPDATE SET summary=EXCLUDED.summary WHERE leanhop_shares.member=EXCLUDED.member",&[&team,&member,&s.work,&serde_json::to_value(&s)?])?==1,"another member owns this delivery");
+        let written = tx.execute(
+            include_str!("../queries/team_share.sql"),
+            &[&team, &member, &s.work, &serde_json::to_value(&s)?],
+        )?;
+        ensure!(written == 1, "another member owns this delivery");
         tx.commit()?;
         return Ok(json!({"shared":true}));
     }
     ensure!(path == "/stats", "unsupported request");
-    let rows=tx.query("SELECT jsonb_build_object('category',summary->>'category','members',count(distinct member),'tasks',count(*),'merged',count(*) FILTER(WHERE summary->>'merged'='true'),'mean_hops',round(avg((summary->>'hops')::numeric),1),'median_tokens',percentile_cont(.5) WITHIN GROUP(ORDER BY (summary->>'tokens')::float),'measured',count(summary->>'tokens'),'checks',sum((summary->>'checks')::numeric),'passed',sum((summary->>'passed')::numeric)) FROM leanhop_shares WHERE team=$1 GROUP BY summary->>'category' HAVING count(distinct member)>=3 ORDER BY summary->>'category'",&[&team])?;
-    Ok(
-        json!({"team":team,"minimum_members":3,"categories":rows.into_iter().map(|r|r.get::<_,Value>(0)).collect::<Vec<_>>()}),
-    )
+    const MIN_MEMBERS: i64 = 3;
+    let rows = tx.query(
+        include_str!("../queries/team_stats.sql"),
+        &[&team, &MIN_MEMBERS],
+    )?;
+    let categories: Vec<Value> = rows.iter().map(|row| row.get(0)).collect();
+    Ok(json!({
+        "team": team,
+        "minimum_members": MIN_MEMBERS,
+        "categories": categories,
+    }))
 }
+
 fn request(store: &mut Store, r: &mut Request) -> Result<Value> {
     ensure!(r.method() == &Method::Post, "POST only");
     let token = r
@@ -108,6 +130,7 @@ fn request(store: &mut Store, r: &mut Request) -> Result<Value> {
     ensure!(buf.len() <= 8192, "large body");
     operation(store, &token, r.url(), &buf)
 }
+
 pub fn serve(store: &mut Store, port: u16) -> Result<()> {
     let server = Server::http(("127.0.0.1", port)).map_err(|e| anyhow::anyhow!("{e}"))?;
     eprintln!("Team pilot on 127.0.0.1:{port}");

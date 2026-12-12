@@ -10,6 +10,8 @@ fn transactions_replay_deletion_and_protected_content() {
     db.init().unwrap();
     db.init().unwrap();
     let id = Uuid::new_v4().to_string();
+    assert!(!db.has_events(&id).unwrap());
+    assert!(db.task_start(&id).is_err());
     let mut e = Event::new(
         &id,
         "task.started",
@@ -18,6 +20,12 @@ fn transactions_replay_deletion_and_protected_content() {
     .user(Some("private-canary".into()));
     assert_eq!(db.append(&[e.clone(), e.clone()]).unwrap(), 1);
     assert_eq!(db.append(&[e.clone()]).unwrap(), 0);
+    assert!(db.has_events(&id).unwrap());
+    let start = db.task_start(&id).unwrap();
+    assert_eq!(start.id, e.id);
+    assert_eq!(start.field("repo"), "shop");
+    assert!(start.text.is_none());
+    assert!(start.data.get("extra").is_none());
     let safe = db.load(Some(&id), false).unwrap();
     assert!(safe[0].text.is_none());
     assert!(!serde_json::to_string(&safe).unwrap().contains("canary"));
@@ -37,6 +45,8 @@ fn transactions_replay_deletion_and_protected_content() {
     );
     db.forget(&id).unwrap();
     assert!(db.load(Some(&id), false).unwrap().is_empty());
+    assert!(!db.has_events(&id).unwrap());
+    assert!(db.task_start(&id).is_err());
     assert!(db.append(&[e]).is_err());
 }
 #[test]
