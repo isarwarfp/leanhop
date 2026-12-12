@@ -9,13 +9,18 @@ function selectPath(t) {
   focusTurn = (t.trajectory.peak_turn || 1) - 1;
 }
 
+function turnLimit() {
+  return innerWidth < 480 ? 3 : innerWidth < 1160 ? 4 : 6;
+}
+
 // Draw the actual token series. Missing points break the path. Only the
 // visible slice changes with the viewport, never the denominator or scale.
 function trace(t) {
   const { nodes, peak_turn } = t.trajectory;
+  if (nodes.length === 1 && t.turns[0].requests?.length > 1) return "";
   if (!nodes.length)
     return '<div class="blank">No recorded turns yet. Run a prompt or import a saved agent log to see the path.</div>';
-  const n = innerWidth < 480 ? 3 : innerWidth < 1160 ? 4 : 6;
+  const n = turnLimit();
   const start = Math.max(
     0,
     Math.min(focusTurn - Math.floor(n / 2), nodes.length - n),
@@ -89,6 +94,47 @@ function trace(t) {
   return `<div class="plot">${graph}${dots}</div><div class="tracenav"><span>Tokens per turn · Select a point</span><div>${step(focusTurn - 1, "Previous turn")}<b>${focusTurn + 1} / ${nodes.length}</b>${step(focusTurn + 1, "Next turn")}</div></div>`;
 }
 
+// Show only the request deltas that supplied the measured turn total.
+function requestBreakdown(turn) {
+  const calls = turn?.requests;
+  if (!calls?.length) return "";
+  const peak = calls.reduce(
+    (best, call, i) => (total(call) > total(calls[best]) ? i : best),
+    0,
+  );
+  const max = total(calls[peak]);
+  const cache = calls.every((call) => call.cached != null)
+    ? num(sum(calls, (call) => call.cached)) + " cached input tokens included"
+    : "Cache coverage incomplete";
+  const bars = calls
+    .map((call, index) => {
+      const height = max ? (total(call) / max) * 100 : 0;
+      const tip = `#${index + 1} · ${num(call.input)} in · ${num(call.output)} out · ${num(call.cached)} cached`;
+      return `<i title="${esc(tip)}" class="${index === peak ? "highest" : ""}" style="height:${height}%"></i>`;
+    })
+    .join("");
+  const lines = calls
+    .map(
+      (call, index) => `<tr>
+    <th scope="row">${index + 1}</th><td>${num(call.input)}</td>
+    <td>${num(call.cached)}</td><td>${num(call.output)}</td>
+    <td>${num(total(call))}</td></tr>`,
+    )
+    .join("");
+  return `<section class="requests">
+    <strong>${units(calls.length, "model request")}</strong> · Peak #${peak + 1} · ${num(max)} tokens
+    <div class="requestbars" aria-hidden="true">${bars}</div>
+    <div class="requestaxis"><span>Request 1</span><span>${num(max)} at peak</span><span>#${calls.length}</span></div>
+    <small>${cache}. Cached input is counted once.</small>
+    <details><summary>Inspect request totals</summary>
+      <div class="requestlist" tabindex="0" role="region" aria-label="Tokens by request">
+        <table><thead><tr><th>#</th><th>Input</th><th>Cached</th><th>Output</th><th>Total</th></tr></thead>
+        <tbody>${lines}</tbody></table>
+      </div>
+    </details>
+  </section>`;
+}
+
 function pathView() {
   if (!rows.includes(focusTask)) {
     const chosen = rows.reduce(
@@ -140,8 +186,8 @@ function pathView() {
     ? `<div class="assoc">${num(p.linked_tokens)} tokens on ${units(p.linked_turns, "linked correction turn")}</div>`
     : "";
   return `<div class="journey"><section class="card sheet"><div class="sectionhead"><div><small class="kicker">Task trajectory</small><h2>${tokenLabel(t)} <span>observed tokens</span></h2></div><select id="path-task" aria-label="Choose a task">${options}</select></div>
-    <div class="pathmeta">${badge(t.status)}<span>${units(t.hops, "developer hop")} · ${label} ${t.measured_turns}/${t.turns.length}</span></div>
-    ${trace(t)}${selected}
+    <div class="pathmeta">${badge(t.status)}<span>${units(t.hops, "developer hop")} · ${label} ${t.measured_turns}/${t.turns.length}${t.checks ? ` · ${t.passed}/${t.checks} checks passed` : ""}</span></div>
+    ${trace(t)}${requestBreakdown(u)}${selected}
     <button class="link source" data-task="${tasks.indexOf(t)}">Inspect events and checks →</button></section>
     <section class="card notebook"><div class="kicker">${pencil} Suggested experiment</div><h2>Next time</h2>${amount}<ol>${p.plan.map((s) => "<li>" + esc(s) + "</li>").join("")}</ol>
     <details class="brief"><summary>Preview the next prompt</summary><p>${esc(p.brief)}</p></details>

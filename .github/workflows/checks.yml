@@ -52,7 +52,9 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/ui" --ignore-scripts playwright-core@1.55.1
           export NODE_PATH="$RUNNER_TEMP/ui/node_modules"
           export CHROME_PATH="$(command -v google-chrome)"
-          node tests/browser/dashboard.cjs "$RUNNER_TEMP/demo.html"
+          cargo run --locked --example replay_public > "$RUNNER_TEMP/public.jsonl"
+          target/debug/leanhop report --input "$RUNNER_TEMP/public.jsonl" -o "$RUNNER_TEMP/public.html"
+          node tests/browser/dashboard.cjs "$RUNNER_TEMP/demo.html" "$RUNNER_TEMP/public.html"
       - name: Build Linux binary
         if: github.event_name != 'pull_request'
         run: |

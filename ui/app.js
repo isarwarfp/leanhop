@@ -601,7 +601,13 @@ document.addEventListener("scroll", () => {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") tip.hidden = true;
 });
+// A mobile toolbar can change viewport height while the reader is scrolling.
+// Rebuild the turn plot only when its visible point count actually changes.
+let visibleTurns = turnLimit();
 window.addEventListener("resize", () => {
+  const next = turnLimit();
+  if (next === visibleTurns) return;
+  visibleTurns = next;
   if (page === "Overview" || page === "Trajectory") render();
 });
 $("#export").onclick = () => {

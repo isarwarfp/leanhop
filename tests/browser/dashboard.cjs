@@ -110,6 +110,41 @@ const { pathToFileURL } = require("node:url");
           '"Task","Category"',
         ),
       );
+      if (process.argv[3]) {
+        await p.goto(pathToFileURL(path.resolve(process.argv[3])).href);
+        await p.locator('nav [data-page="Trajectory"]').click();
+        const option = p.locator("#path-task option").filter({
+          hasText: "psf__requests-1142 · gpt-5.2-2025-12-11",
+        });
+        await p.selectOption("#path-task", await option.getAttribute("value"));
+        const panel = p.locator(".requests");
+        assert.match(await panel.textContent(), /796,672 cached input tokens/);
+        assert.equal(await panel.locator(".requestbars i").count(), 54);
+        assert.match(await panel.textContent(), /Peak #54 · 30,666 tokens/);
+        assert.match(
+          await p.locator(".notebook ol").textContent(),
+          /request 54 of 54/,
+        );
+        assert.match(
+          await p.locator(".pathmeta").textContent(),
+          /1\/1 checks passed/,
+        );
+        await panel.locator("summary").click();
+        await panel.locator("tbody tr").first().waitFor({ state: "visible" });
+        assert.equal(await panel.locator("tbody tr").count(), 54);
+        await p.setViewportSize({ width, height: 980 });
+        await p.evaluate(() => new Promise(requestAnimationFrame));
+        assert(await panel.locator("table").isVisible());
+        assert.equal(
+          await p.evaluate(() => document.documentElement.scrollWidth),
+          width,
+        );
+        assert.deepEqual(errors, []);
+        await p.screenshot({
+          path: path.join(output, "requests" + width + ".png"),
+          fullPage: true,
+        });
+      }
       await p.close();
     }
   } finally {

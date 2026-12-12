@@ -242,6 +242,66 @@ h1,
   opacity: 0.4;
   cursor: default;
 }
+.requests {
+  margin: 14px 0 4px;
+  padding: 14px 0;
+  border-top: 1px solid #d5deed;
+  font-size: 13px;
+}
+.requests summary {
+  margin-top: 8px;
+  color: #214caf;
+  cursor: pointer;
+}
+.requestbars {
+  display: flex;
+  gap: 2px;
+  height: 136px;
+  margin: 14px 0 4px;
+  background: repeating-linear-gradient(#e9f0fd 0 1px, transparent 1px 25%);
+  align-items: flex-end;
+  border-bottom: 1px solid #cbd6e5;
+  overflow-x: auto;
+}
+.requestbars i {
+  flex: 1;
+  min-width: 2px;
+  max-width: 30px;
+  background: #83aef7;
+  border-radius: 2px 2px 0 0;
+}
+.requestaxis {
+  display: flex;
+  justify-content: space-between;
+  color: #466087;
+  font-size: 11px;
+  margin-bottom: 8px;
+}
+.requestbars i:hover,
+.requestbars .highest {
+  background: #194dc8;
+}
+.requestlist {
+  max-height: 230px;
+  overflow: auto;
+  margin-top: 10px;
+}
+.requestlist table {
+  width: 100%;
+  min-width: 360px;
+  font-variant-numeric: tabular-nums;
+}
+.requestlist th,
+.requestlist td {
+  padding: 5px;
+  font-size: 12px;
+  text-align: right;
+}
+.requestlist thead th {
+  position: sticky;
+  top: 0;
+  background: #f1f5fd;
+}
 .readout {
   padding: 10px 14px 11px;
   background: #f1f5ff;
