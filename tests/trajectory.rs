@@ -30,6 +30,22 @@ fn chronology_alone_is_not_causal() {
     assert_eq!(p["linked_tokens"], Value::Null);
 }
 #[test]
+fn mixed_scope_and_correction_are_not_billed_as_pure_correction() {
+    let mut input = events();
+    let prompt = input
+        .iter_mut()
+        .filter(|e| e.kind == "prompt.submitted")
+        .nth(1)
+        .unwrap();
+    prompt.data["classification"] = json!("scope_change");
+    let trajectory = path(&input);
+    assert_eq!(trajectory["nodes"][1]["label"], "Mixed change");
+    assert_eq!(trajectory["linked_turns"], 0);
+    assert!(trajectory["linked_tokens"].is_null());
+    assert_eq!(trajectory["observed_tokens"], 10000);
+}
+
+#[test]
 fn missing_usage_is_not_a_free_correction() {
     let mut es = events();
     es.retain(|e| e.id != "e16");

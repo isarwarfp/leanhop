@@ -74,3 +74,68 @@ fn cache_semantics_and_unknown_counters() {
         None
     );
 }
+
+#[test]
+fn request_deltas_are_fallbacks_and_ambiguous_totals_stay_unknown() {
+    let new = |kind, data| Event::new("one", kind, data).with_turn("s", "t");
+    let usage = |scope: &str, id: &str, input| {
+        new(
+            "usage.reported",
+            json!({
+                "scope": scope, "scope_id": id, "basis": "delta",
+                "semantics": "inclusive_io", "input": input, "output": 1
+            }),
+        )
+    };
+    let mut events = vec![
+        new("turn.started", json!({})),
+        usage("request", "a", 19),
+        usage("request", "b", 29),
+        new("turn.ended", json!({"status": "completed"})),
+    ];
+    assert_eq!(report(&events)["workflow_tokens"], 50);
+    events.push(usage("request", "a", 19));
+    assert!(report(&events)["workflow_tokens"].is_null());
+    events.push(usage("turn", "t", 79));
+    assert_eq!(report(&events)["workflow_tokens"], 80);
+    events.push(usage("turn", "t", 99));
+    assert!(report(&events)["workflow_tokens"].is_null());
+}
+
+#[test]
+fn overlapping_agent_sessions_with_the_same_turn_id_stay_separate() {
+    use chrono::{Duration, TimeZone, Utc};
+    let epoch = Utc.timestamp_opt(1_700_000_000, 0).unwrap();
+    let mut events = vec![];
+    for (agent, offset, input) in [("codex", 0, 100), ("claude", 5, 200)] {
+        let session = agent;
+        let mut start = Event::new("one", "session.started", json!({"agent": agent}));
+        start.session = Some(session.into());
+        start.at = Some(epoch + Duration::seconds(offset));
+        events.push(start);
+        for (elapsed, kind, data) in [
+            (0, "turn.started", json!({})),
+            (
+                9,
+                "usage.reported",
+                json!({
+                    "scope": "turn", "scope_id": "shared", "basis": "delta",
+                    "semantics": "inclusive_io", "input": input, "output": 10
+                }),
+            ),
+            (10, "turn.ended", json!({"status": "completed"})),
+        ] {
+            let mut event = Event::new("one", kind, data).with_turn(session, "shared");
+            event.at = Some(epoch + Duration::seconds(offset + elapsed));
+            events.push(event);
+        }
+    }
+    events.reverse();
+    let row = report(&events);
+    assert_eq!(row["sessions"], 2);
+    assert_eq!(row["active"], 15);
+    assert_eq!(row["workflow_tokens"], 320);
+    assert_eq!(row["turns"][0]["agent"], "codex");
+    assert_eq!(row["turns"][1]["agent"], "claude");
+    assert_eq!(row["trajectory"]["peak_turn"], 2);
+}
