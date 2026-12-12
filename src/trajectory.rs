@@ -96,7 +96,14 @@ fn plan<'a>(
         proof.insert(failure);
         format!("Reproduce {name} before editing. A passing rerun is still missing.")
     } else if let Some((i, _)) = peak.filter(|(_, n)| *n > 0) {
-        if turns[i].input > turns[i].output {
+        if let Some((position, count, tokens)) = turns[i].peak_request() {
+            format!(
+                "On turn {}, request {position} of {count} used {tokens} tokens. \
+                 Check its input and cache usage. Try summarizing earlier tool output \
+                 and rerun the same checks.",
+                i + 1
+            )
+        } else if turns[i].input > turns[i].output {
             format!(
                 "Review the context supplied on turn {}. Try sending only the relevant \
                      files, constraints and failing example.",

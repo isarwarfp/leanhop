@@ -18,7 +18,21 @@ pub fn tokens(d: &Value) -> Option<(u64, u64)> {
     Some((input, output))
 }
 
-pub(super) fn for_turn(events: &[&Event]) -> Option<(u64, u64)> {
+#[derive(serde::Serialize)]
+pub(super) struct Request {
+    pub(super) input: u64,
+    pub(super) output: u64,
+    cached: Option<u64>,
+}
+
+#[derive(Default)]
+pub(super) struct Usage {
+    pub input: u64,
+    pub output: u64,
+    pub requests: Vec<Request>,
+}
+
+pub(super) fn for_turn(events: &[&Event]) -> Option<Usage> {
     // Prefer a single matching turn total even if the agent also reports requests.
     let records = events
         .iter()
@@ -31,11 +45,16 @@ pub(super) fn for_turn(events: &[&Event]) -> Option<(u64, u64)> {
         if totals.next().is_some() || total.field("basis") != "delta" {
             return None;
         }
-        return tokens(&total.data);
+        let (input, output) = tokens(&total.data)?;
+        return Some(Usage {
+            input,
+            output,
+            requests: Vec::new(),
+        });
     }
 
     let mut seen = BTreeSet::new();
-    let mut result = (0u64, 0u64);
+    let mut usage = Usage::default();
     for e in records {
         if e.field("scope") != "request"
             || e.field("scope_id").is_empty()
@@ -44,10 +63,16 @@ pub(super) fn for_turn(events: &[&Event]) -> Option<(u64, u64)> {
         {
             return None;
         }
-        let (i, o) = tokens(&e.data)?;
-        result = (result.0.checked_add(i)?, result.1.checked_add(o)?);
+        let (input, output) = tokens(&e.data)?;
+        usage.input = usage.input.checked_add(input)?;
+        usage.output = usage.output.checked_add(output)?;
+        usage.requests.push(Request {
+            input,
+            output,
+            cached: e.data["cache_read"].as_u64().filter(|n| *n <= input),
+        });
     }
-    (!seen.is_empty()).then_some(result)
+    (!usage.requests.is_empty()).then_some(usage)
 }
 
 pub(super) struct Totals {

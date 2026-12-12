@@ -66,7 +66,10 @@ fn task(events: Vec<Event>, private: bool) -> Result<(DateTime<Utc>, Value)> {
     let at = start.time();
     let class = latest("task.classified").unwrap_or(start);
     let merge = latest("pr.merged");
-    let end = merge.or_else(|| events.last()).unwrap_or(first);
+    let end = merge.or_else(|| events.last()).unwrap_or(first).time();
+    // Importing an old merge today gives us a real merge timestamp but no
+    // valid task-to-merge interval. Preserve true zero-duration observations.
+    let wall = (end >= at).then(|| (end - at).num_seconds());
     let delivery = delivery::Delivery::from_events(&events, start, merge);
     let replay = turns::replay(&events, &delivery, private);
     let totals = usage::totals(&events, &replay);
@@ -100,11 +103,11 @@ fn task(events: Vec<Event>, private: bool) -> Result<(DateTime<Utc>, Value)> {
         "brief":class.data["brief"],
         "repo":start.data["repo"],
         "at":at,
-        "last":end.time(),
+        "last":end,
         "status":status,
         "approved":delivery.approved,
         "reviews":delivery.reviews,
-        "wall":(end.time()-at).num_seconds().max(0),
+        "wall":wall,
         "active":replay.active,
         "hops":replay.turns.iter().filter(|turn|turn.hop).count(),
         "sessions":replay.session_count,

@@ -14,6 +14,8 @@ Compare completion, agreed checks and review outcomes first. Record advisor usag
 
 ## Time, iterations and usage
 
+A merge imported from an older project can predate the local task start. The report retains the historical merge time and returns `null` for elapsed seconds in this case. Equal timestamps still give zero seconds.
+
 * Count distinct developer submissions, turns, tool calls, named test attempts and developer-confirmed corrections separately. An iteration can be useful exploration. A repeated edit alone cannot establish waste.
 * Report wall time from task start to confirmed merge, or label the last observed boundary for an unfinished task. Show the union of complete turn intervals separately. Never equate elapsed time with human labor or inference time. Flag gaps and clock inversions.
 * Group usage by the finest non-overlapping scope with verified coverage. Select one authoritative stream. Prefer complete request records, otherwise use a covering turn total once. Keep a session-only total unallocated. Never spread it across prompts or files. If incomplete, report a known subtotal, coverage and unknown intervals.

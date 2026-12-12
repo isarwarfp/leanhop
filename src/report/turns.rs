@@ -22,6 +22,8 @@ pub(crate) struct TurnRow<'a> {
     requested: &'a Value,
     pub input: Option<u64>,
     pub output: Option<u64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    requests: Vec<usage::Request>,
     distance: Option<f64>,
     prompt: Option<&'a str>,
     tools: usize,
@@ -31,6 +33,22 @@ pub(crate) struct TurnRow<'a> {
 }
 
 impl TurnRow<'_> {
+    /// One-based request position and size, when distinct request deltas
+    /// provided the total. Aggregated turn counts do not identify a request.
+    pub(crate) fn peak_request(&self) -> Option<(usize, usize, u64)> {
+        if self.requests.len() < 2 {
+            return None;
+        }
+        let mut peak = None;
+        for (i, request) in self.requests.iter().enumerate() {
+            let tokens = request.input.checked_add(request.output)?;
+            if peak.is_none_or(|(_, _, previous)| tokens > previous) {
+                peak = Some((i + 1, self.requests.len(), tokens));
+            }
+        }
+        peak
+    }
+
     pub(crate) fn tokens(&self) -> Option<u64> {
         self.input?.checked_add(self.output?)
     }
@@ -168,8 +186,9 @@ impl<'a> TurnFacts<'a, '_> {
                 .any(|e| e.kind == "prompt.submitted" && e.actor == "developer"),
             model: self.model(),
             requested: &self.begin.data["requested_model"],
-            input: counters.map(|p| p.0),
-            output: counters.map(|p| p.1),
+            input: counters.as_ref().map(|u| u.input),
+            output: counters.as_ref().map(|u| u.output),
+            requests: counters.map(|u| u.requests).unwrap_or_default(),
             distance: patch.and_then(|p| delivery.distance_from(p)),
             prompt: self
                 .last("prompt.submitted")
