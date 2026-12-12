@@ -4,7 +4,7 @@
 
 LeanHop is a local Rust library and CLI for AI-assisted development. Follow a task from its first prompt to the merged change, separate corrections from new requirements, and turn the evidence into a better starting brief.
 
-[Download the offline demo](https://github.com/isarwarfp/leanhop/raw/refs/heads/main/examples/leanhop-dashboard.html) · [Record a real task](docs/QUICKSTART.md) · [How measurements work](docs/MEASUREMENT.md)
+[Download the offline demo](https://github.com/isarwarfp/leanhop/raw/refs/heads/main/examples/leanhop-dashboard.html) · [Record a real task](docs/QUICKSTART.md) · [How measurements work](docs/MEASUREMENT.md) · [Replay public projects](docs/VALIDATION.md)
 
 ![LeanHop task trajectory with a linked correction, a scope change and a suggested next prompt](docs/dashboard.png)
 

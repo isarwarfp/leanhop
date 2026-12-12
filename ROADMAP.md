@@ -19,6 +19,8 @@ The [quick start](docs/QUICKSTART.md) documents current functionality. See [revi
 | Teams | Local invitations and opt-in category aggregates for at least three members. | Remote enrollment, cross-device history, representative industry benchmarks and consent controls. |
 | Distribution | [GitHub releases](https://github.com/isarwarfp/leanhop/releases), a [Homebrew tap](https://github.com/isarwarfp/homebrew-tap) and a Git dependency for Rust. | Publication on crates.io and hosted execution are separate decisions. |
 
+[Public project validation](docs/VALIDATION.md) covers archived model requests and an actual historical GitHub merge. The impact of changing the initial prompt still requires paired trials.
+
 ## Next release gates
 
 - Validate sanitized sessions on pinned Codex, Claude Code, Qwen Code, Cursor, Gemini CLI and Copilot versions. Test live Jira and GitHub authorization, edits and restricted fields. Do not claim universal coverage.

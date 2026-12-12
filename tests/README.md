@@ -1,6 +1,6 @@
 # LeanHop test guide
 
-Use Rust 1.85+ and Cargo. The default tests use synthetic fixtures and a disposable Git repository. The network and database tests are explicitly opt-in. Test data contains no real tasks, prompts or credentials.
+Use Rust 1.85+ and Cargo. The default tests use synthetic fixtures, a disposable Git repository and [public benchmark measurements](../docs/VALIDATION.md). Network and database tests are opt-in. The public dataset contains no prompts, responses, patches or credentials.
 
 ```sh
 cargo test --locked
@@ -11,6 +11,7 @@ cargo clippy --locked --all-targets -- -D warnings
 
 | Target | Coverage |
 | --- | --- |
+| [Public replay](../examples/replay_public.rs) | Per-request totals and independent evaluation outcomes across six open-source projects. Run with `cargo test --locked --example replay_public`. |
 | [Prompts and MCP](prompts.rs) · [First run](first_use.rs) | Tool discovery, invalid messages, private hook input, CLI setup and demo files. |
 | [Trajectory](trajectory.rs) · [Single turns](analysis.rs) | Correction evidence, scope changes, telemetry gaps, partial logs and private text. |
 | [Replay](replay.rs) · [Delivery](delivery.rs) | Overlapping sessions, reused turn IDs, missing counters, review dismissal and real Git diff fingerprints. |

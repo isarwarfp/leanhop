@@ -14,6 +14,10 @@ name = "leanhop"
 path = "src/main.rs"
 required-features = ["full"]
 
+[[example]]
+name = "replay_public"
+test = true
+
 [features]
 default = ["full"]
 # Consumers that only need offline telemetry can disable default features.
