@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "recommendations": {
+    "profile": "rules",
+    "max_history_tasks": 5,
+    "max_input_tokens": 2400,
+    "max_output_tokens": 400,
+    "on_error": "rules",
+    "profiles": {
+      "rules": {
+        "protocol": "none"
+      },
+      "local_qwen": {
+        "protocol": "openai_chat",
+        "base_url": "http://127.0.0.1:11434/v1",
+        "model": "qwen3:8b",
+        "data": "approved_summary"
+      },
+      "company": {
+        "protocol": "openai_chat",
+        "base_url": "https://gateway.example.invalid/v1",
+        "model": "approved-deployment-id",
+        "api_key_env": "LEANHOP_ADVISOR_KEY",
+        "data": "approved_summary"
+      }
+    }
+  }
+}

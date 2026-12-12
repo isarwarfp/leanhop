@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Orders CSV export · LeanHop sample report</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#172e32;--muted:#51656a;--line:#cddad7;--green:#00695c;--orange:#9a451c;--pale:#e5f4ed}
+body{margin:0;color:var(--ink);background:#f6f7f3;font:16px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main,header{width:min(1024px,92%);margin:auto}
+header,section>div,.row,.metrics,footer{display:flex;align-items:center;justify-content:space-between;gap:14px}
+header{padding:21px 0;border-bottom:1px solid var(--line)}
+header strong{font-size:20px;letter-spacing:-.7px;display:flex;align-items:center;gap:8px}
+small,.tag,time,footer{font:12px/1.55 ui-monospace,monospace;color:var(--muted)}
+.tag{letter-spacing:1.2px;text-transform:uppercase;font-weight:600}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(34px,5vw,54px);line-height:1.12;letter-spacing:-.05em;margin:10px 0 14px}
+h2{font-size:23px;letter-spacing:-.03em}
+h3{font-size:17px}
+.intro{padding:32px 0 24px}
+.intro p{font-size:18px}
+.metrics{border-block:1px solid var(--line);padding:20px 0;margin-bottom:32px;display:grid;grid-template-columns:repeat(4,1fr)}
+.metrics div+div{padding-left:22px;border-left:1px solid var(--line)}
+.metrics b{display:block;font-size:30px;letter-spacing:-1px;line-height:1.22}
+.metrics span,.muted{color:var(--muted);font-size:14px}
+.panel{padding:26px 30px;background:white;border:1px solid var(--line);border-radius:14px}
+.panel>div:first-child{margin-bottom:20px}
+.grid{display:grid;grid-template-columns:1.6fr 1fr;gap:32px;align-items:start}
+.bar{display:flex;border-radius:6px;overflow:hidden;height:44px;margin:12px 0;background:#eee;color:white}
+.bar b{display:grid;place-items:center;font-size:14px}
+.bar b:nth-child(1){width:30%;background:#437976}
+.bar b:nth-child(2){width:60%;background:#153f42}
+.bar b:nth-child(3){width:10%;background:#805222}
+.grid aside{font-size:15px;line-height:1.58}
+table{width:100%;border-collapse:collapse;font-size:14px;text-align:right}
+td,th{padding:7px 0;border-bottom:1px solid #e3ebe9}
+td:first-child,th:first-child{text-align:left}
+th{font-weight:500;color:var(--muted)}
+.hot{font-weight:700;color:var(--green)}
+.timeline{padding:32px 0 18px}
+.timeline h2{margin-bottom:12px}
+article{display:grid;grid-template-columns:100px 1fr 165px;gap:14px;padding:18px 0;border-top:1px solid var(--line)}
+time{padding-top:3px}
+article p{margin:4px 0}
+.result{text-align:right;font-size:14px;align-self:center}
+.result b{display:block}
+.good{color:var(--green)}.warn{color:var(--orange)}
+.suggestion{border-radius:12px;padding:24px 30px;background:var(--pale);border-left:4px solid var(--green)}
+.suggestion .tag{color:var(--green)}
+blockquote{font-size:21px;font-weight:550;letter-spacing:-.02em;margin:11px 0;max-width:780px}
+details{margin-top:22px;padding:14px 0;border-top:1px solid var(--line);font-size:14px;color:var(--muted)}
+summary{cursor:pointer;color:var(--ink);font-weight:600}
+details p{margin:10px 0}
+footer{padding:12px 0 32px}
+@media(max-width:740px){
+.grid{display:block}.grid aside{margin-top:18px}.panel,.suggestion{padding:18px}
+.metrics{grid-template-columns:1fr 1fr}.metrics div:nth-child(3){border:0;padding:0}
+article{display:block}.result{text-align:left;margin-top:8px}.result b{display:inline;margin-right:6px}
+header,.panel>div:first-child,footer{flex-wrap:wrap;gap:5px}
+table,.tag{font-size:12px}.bar b{font-size:11px}.timeline h2{font-size:21px}
+}
+@media print{body{background:white;font-size:13px}article,.panel,.suggestion{break-inside:avoid}.bar{print-color-adjust:exact}main,header{width:100%}}
+</style>
+</head>
+<body>
+<header>
+<strong><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8" fill="#153f42"/><path d="M6 9h6l6 12h6M6 21h6l6-12h6" fill="none" stroke="#92dfbe" stroke-width="2.5"/></svg>LeanHop</strong>
+<span class="tag">Synthetic example · Design preview</span>
+</header>
+<main>
+<div class="intro">
+<small>01 DEC 2026 &nbsp; / &nbsp; PR #42 &nbsp; / &nbsp; <b class="good">MERGED 09:32 UTC</b></small>
+<h1>Orders CSV export</h1>
+<p>Export orders as CSV. Preserve customer names containing commas.</p>
+</div>
+<div class="metrics">
+<div><b>10,000</b><span>Observed tokens</span></div>
+<div><b>3</b><span>Developer hops</span></div>
+<div><b>11 min</b><span>Inside agent turns</span></div>
+<div><b>32 min</b><span>Task start to merge</span></div>
+</div>
+<section class="panel">
+<div><h2>Where the tokens went</h2><small>3 of 3 turns measured</small></div>
+<div class="grid">
+<div>
+<div class="bar" aria-label="First draft 30 percent, correction 60 percent, scope change 10 percent"><b>30%</b><b>60%</b><b>10%</b></div>
+<table aria-label="Tokens by turn"><thead><tr><th>Turn</th><th>Input</th><th>Output</th><th>Total</th></tr></thead>
+<tbody><tr><td>1 · Draft</td><td>2,400</td><td>600</td><td>3,000</td></tr>
+<tr class="hot"><td>2 · Correction</td><td>5,000</td><td>1,000</td><td>6,000</td></tr>
+<tr><td>3 · New scope</td><td>800</td><td>200</td><td>1,000</td></tr></tbody></table>
+</div>
+<aside><h3>The correction used 60%</h3>
+<p>The first prompt omitted a known edge case. The next prompt requested a test and the existing CSV writer.</p>
+<p class="muted" style="margin-top:10px">These counts cover entire turns. How many tokens a clearer prompt would have saved is unknown.</p></aside>
+</div>
+</section>
+<section class="timeline">
+<h2>From the first prompt to merge</h2>
+<article><time>09:01–09:04</time><div><h3>1 · First draft</h3><p>“Add a CSV export for orders.”</p><p class="muted">The comma-in-name check failed. The original requirement already covered this case.</p></div><div class="result"><b class="warn">Check failed</b>57.1% text distance</div></article>
+<article><time>09:05–09:11</time><div><h3>2 · Developer correction</h3><p>“Use our CSV writer. Add a test for the customer name Lee, Sam.”</p><p class="muted">The same check passed. The pull request opened at 09:12.</p></div><div class="result"><b class="good">Check passed</b>16.7% text distance</div></article>
+<article><time>09:20</time><div><h3>Review changed the scope</h3><p>“Please exclude cancelled orders.”</p><p class="muted">The developer added this criterion in revision 2. Earlier attempts were assessed against revision 1.</p></div><div class="result"><b>New requirement</b>Review on H1</div></article>
+<article><time>09:21–09:23</time><div><h3>3 · Revised export</h3><p>“Exclude cancelled orders and verify both cases.”</p><p class="muted">Both checks passed on the third checkpoint.</p></div><div class="result"><b class="good">2 checks passed</b>0% text distance</div></article>
+<article><time>09:30–09:32</time><div><h3>Approved and merged</h3><p class="muted">The reviewer approved H2. The delivered patch at M matched all six changed lines in H2.</p></div><div class="result"><b class="good">Merged</b>PR #42</div></article>
+</section>
+<section class="suggestion">
+<span class="tag">Suggestion to test · Opening prompt</span>
+<blockquote>“Export orders as CSV. Use the existing CSV writer and add a test proving that ‘Lee, Sam’ stays in one field.”</blockquote>
+<p>The name example and writer choice came from the correction. Ask separately which order statuses to include. The cancellation rule only appeared during review.</p>
+</section>
+<details><summary>Inspect the evidence and calculation limits</summary>
+<p>Codex CLI · One session · Three submitted prompts started three turns · Requested model “demo-model” · Actual model unknown. Usage records e8, e16 and e26. Turn boundaries e5–e9, e14–e17 and e24–e27. Start e1 and merge e34.</p>
+<p>Requirement and prompt e2, e4. Failure e11, confirmed correction e12–e13 and passing rerun e19. Review and revised scope e21–e23. Final checks e29–e30. Review and delivery e32–e35.</p>
+<p>Text distance compares changed lines with the delivered patch. Subtract the shared fraction of the union from one. The checkpoints e10, e18 and e28 share 3 of 7, 5 of 6 and 6 of 6 respectively. This measures text overlap only.</p>
+<p>Source files are <a href="orders.jsonl">orders.jsonl</a> and <a href="orders-evidence.json">orders-evidence.json</a>. All identifiers and data are fictional.</p>
+</details>
+<footer><span>LeanHop · Personal task report</span><span>Private text included · Sample only</span></footer>
+</main>
+</body>
+</html>

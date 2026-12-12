@@ -1,0 +1,87 @@
+use leanhop::{Event, Store};
+use serde_json::json;
+use uuid::Uuid;
+#[test]
+#[ignore = "requires a disposable PostgreSQL instance and LEANHOP_KEY"]
+fn transactions_replay_deletion_and_protected_content() {
+    let mut db = Store::connect().unwrap();
+    db.init().unwrap();
+    db.init().unwrap();
+    let id = Uuid::new_v4().to_string();
+    let mut e = Event::new(
+        &id,
+        "task.started",
+        json!({"repo":"shop","private":true,"extra":"private-canary"}),
+    )
+    .user(Some("private-canary".into()));
+    assert_eq!(db.append(&[e.clone(), e.clone()]).unwrap(), 1);
+    assert_eq!(db.append(&[e.clone()]).unwrap(), 0);
+    let safe = db.load(Some(&id), false).unwrap();
+    assert!(safe[0].text.is_none());
+    assert!(!serde_json::to_string(&safe).unwrap().contains("canary"));
+    assert_eq!(db.load(Some(&id), true).unwrap()[0].text, e.text);
+    e.data["repo"] = json!("conflicting");
+    assert!(db
+        .append(&[
+            Event::new(&id, "turn.ended", json!({})).with_turn("s", "t"),
+            e.clone()
+        ])
+        .is_err());
+    assert_eq!(db.load(Some(&id), false).unwrap().len(), 1);
+    let second = Event::new(&id, "task.started", json!({"repo":"unrelated"}));
+    assert!(
+        db.append(&[second]).is_err(),
+        "a concurrent start must not overwrite an existing baseline"
+    );
+    db.forget(&id).unwrap();
+    assert!(db.load(Some(&id), false).unwrap().is_empty());
+    assert!(db.append(&[e]).is_err());
+}
+#[test]
+#[ignore = "uses the isolated team tables"]
+fn team_invites_are_single_use_and_cross_team_access_is_rejected() {
+    use leanhop::team::*;
+    let mut db = Store::connect().unwrap();
+    db.init().unwrap();
+    let team = Uuid::new_v4().to_string();
+    let other = Uuid::new_v4().to_string();
+    let mut tokens = vec![];
+    for member in ["a", "b", "c", "x"] {
+        let invitation =
+            invite(&mut db, if member == "x" { &other } else { &team }, member).unwrap();
+        let reg = operation(&mut db, &invitation, "/register", b"").unwrap();
+        assert!(operation(&mut db, &invitation, "/register", b"").is_err());
+        tokens.push(reg["member_token"].as_str().unwrap().to_string());
+    }
+    let submit = |db: &mut Store, index: usize, id: &str| {
+        let body = json!({"work":id,"category":"feature","merged":true,"hops":2,"tokens":1000,"checks":1,"passed":1,"corrections":1});
+        operation(db, &tokens[index], "/share", body.to_string().as_bytes())
+    };
+    let stats = |db: &mut Store, index: usize| {
+        operation(db, &tokens[index], "/stats", b"").unwrap()["categories"].clone()
+    };
+    submit(&mut db, 0, "w1").unwrap();
+    submit(&mut db, 0, "w1").unwrap();
+    assert!(submit(&mut db, 1, "w1").is_err());
+    submit(&mut db, 1, "w2").unwrap();
+    assert_eq!(stats(&mut db, 0), json!([]));
+    submit(&mut db, 2, "w3").unwrap();
+    assert_eq!(stats(&mut db, 0)[0]["tasks"], 3);
+    assert_eq!(stats(&mut db, 3), json!([]));
+    revoke(&mut db, &team, "b").unwrap();
+    assert!(submit(&mut db, 1, "w2").is_err());
+    assert_eq!(stats(&mut db, 0), json!([]));
+    for m in ["a", "c"] {
+        revoke(&mut db, &team, m).unwrap()
+    }
+    revoke(&mut db, &other, "x").unwrap();
+}
+#[test]
+fn incomplete_task_does_not_contribute_misleading_total() {
+    let t =
+        json!({"category":"api","turns":[{"input":5,"output":2}],"gaps":0,"usage_complete":false});
+    assert_eq!(
+        leanhop::team::summary(&t, "demo".into()).unwrap().tokens,
+        None
+    );
+}

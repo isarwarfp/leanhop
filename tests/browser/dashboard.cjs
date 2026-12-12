@@ -1,0 +1,90 @@
+const { chromium } = require("playwright-core");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const fs = require("node:fs");
+const output = fs.mkdtempSync(
+  path.join(require("node:os").tmpdir(), "leanhop-browser-"),
+);
+console.log("Screenshots", output);
+const { pathToFileURL } = require("node:url");
+(async () => {
+  const b = await chromium.launch({
+    executablePath:
+      process.env.CHROME_PATH ||
+      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    headless: true,
+  });
+  try {
+    for (const width of [1440, 1024, 390, 320]) {
+      const p = await b.newPage({ viewport: { width, height: 1050 } });
+      const errors = [];
+      p.on("pageerror", (e) => errors.push(String(e)));
+      p.on("request", (req) => {
+        if (!req.url().startsWith("file:")) errors.push(req.url());
+      });
+      await p.goto(pathToFileURL(path.resolve(process.argv[2])).href);
+      p.setDefaultTimeout(2500);
+      console.log(
+        width,
+        await p.locator("h1").first().textContent(),
+        await p.evaluate(() => document.documentElement.scrollWidth),
+        errors,
+      );
+      await p.screenshot({
+        path: path.join(output, "overview" + width + ".png"),
+      });
+      assert.equal(
+        await p.evaluate(() => document.documentElement.scrollWidth),
+        width,
+      );
+      assert.equal(await p.locator(".column").count(), 12);
+      await p.locator('button[data-metric="Hops"]').click();
+      await p.locator(".column").first().hover();
+      assert(await p.locator("#tip").isVisible());
+      await p.locator('[data-page="Tasks"]').first().click();
+      await p.locator("#query").fill("orders");
+      assert.equal(await p.locator("tbody tr").count(), 1);
+      await p.locator("button.name").first().click();
+      assert((await p.locator("dialog").textContent()).includes("10,000"));
+      assert((await p.locator("dialog").textContent()).includes("57.1%"));
+      await p.screenshot({
+        path: path.join(output, "drawer" + width + ".png"),
+      });
+      await p.keyboard.press("Escape");
+      for (const name of ["Usage", "Compare", "Insights", "Overview"]) {
+        await p.locator('nav [data-page="' + name + '"]').click();
+        assert.equal(
+          await p.evaluate(() => document.documentElement.scrollWidth),
+          width,
+        );
+        if (name === "Compare")
+          assert(
+            await p
+              .locator("body")
+              .textContent()
+              .then((s) => s.includes("Median workflow tokens")),
+          );
+      }
+      await p.selectOption("#category", "Bug fix");
+      await p.selectOption("#agent", "Codex");
+      await p.selectOption("#period", "7 days");
+      const [download] = await Promise.all([
+        p.waitForEvent("download"),
+        p.locator("#export").click(),
+      ]);
+      assert.equal(download.suggestedFilename(), "leanhop-tasks.csv");
+      assert.deepEqual(errors, []);
+      assert(
+        (await fs.promises.readFile(await download.path(), "utf8")).startsWith(
+          '"Task","Category"',
+        ),
+      );
+      await p.close();
+    }
+  } finally {
+    await b.close();
+  }
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

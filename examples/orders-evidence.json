@@ -1,0 +1,50 @@
+{
+  "note": "Synthetic labels only. Real protected content is not a plaintext sidecar.",
+  "text": {
+    "r1": "Export orders as CSV. Preserve customer names containing commas.",
+    "p1": "Add a CSV export for orders.",
+    "p2": "Use our CSV writer. Add a test for the customer name Lee, Sam.",
+    "review1": "Please exclude cancelled orders.",
+    "r2": "Export orders as CSV. Preserve customer names containing commas. Exclude cancelled orders.",
+    "p3": "Exclude cancelled orders and verify both cases."
+  },
+  "patches": {
+    "C1": [
+      "header",
+      "loop",
+      "naive",
+      "return"
+    ],
+    "C2": [
+      "header",
+      "loop",
+      "writer",
+      "return",
+      "test"
+    ],
+    "C3": [
+      "header",
+      "loop",
+      "writer",
+      "return",
+      "test",
+      "filter"
+    ],
+    "H2": [
+      "header",
+      "loop",
+      "writer",
+      "return",
+      "test",
+      "filter"
+    ],
+    "M": [
+      "header",
+      "loop",
+      "writer",
+      "return",
+      "test",
+      "filter"
+    ]
+  }
+}

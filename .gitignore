@@ -1,0 +1,23 @@
+# Local build output
+/target/
+.DS_Store
+node_modules/
+.idea/
+*.pem
+*.key
+
+# Never check in local captures or credentials
+.leanhop/
+.env
+.env.*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+/captures/
+/reports/
+
+# Personal model and connection settings
+/leanhop.local.json
