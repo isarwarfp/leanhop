@@ -1,10 +1,10 @@
 # Record, replay and learn
 
-Use a **trusted, clean Git checkout** on macOS or Linux. LeanHop runs read-only Git commands, including diffs. The recorder never stages files, makes commits, changes branches, installs hooks or pushes. Keep your key, task, vault and reports outside the checkout. A separate vault is required for every task.
+Use a **trusted, clean Git checkout** on macOS or Linux. Recording reads Git history and diffs. The optional `conclude --fetch` downloads missing public Git objects. The recorder never stages files, makes commits, changes branches, installs hooks or pushes. Keep your key, task, vault and reports outside the checkout. A separate vault is required for every task.
 
 ## First task
 
-Build with `cargo build --locked --release`. Put the resulting binary on your PATH. Start in the repository you want to measure. Choose an existing private parent directory and a new vault path. The example uses a temporary key for a disposable trial. Keep a real key in your secret manager. Losing it makes the vault unreadable.
+Check `leanhop --version` for 0.2.0. If needed, [install the CLI](../README.md#install-leanhop-020) or build with `cargo build --locked --release` and put the binary on your PATH. Start in the repository you want to measure. Choose an existing private parent directory and a new vault path. The example uses a temporary key for a disposable trial. Keep a real key in your secret manager. Losing it makes the vault unreadable.
 
 ```sh
 umask 077

@@ -1,123 +1,90 @@
 # LeanHop
 
-**Learn from the work it took to get code accepted.**
+**Find out why a coding task took three prompts, then give your agent a better starting point next time.**
 
-You keep working in your coding tool. LeanHop can record the changes between prompts, recover drafts that never reached Git and show how each attempt differed from the accepted patch. Review a proposed shorter path for the next similar task, then measure whether it helped.
+LeanHop is a local Rust CLI and library for developers who use AI coding agents. It connects the prompts, edits, test results and token counts you record to the code you accept or merge. You can see where a correction took time, which requirements arrived later and what to try on a similar task.
 
-```text
-Developer ──▶ Coding agent ──▶ Edits and checks ──▶ Accepted revision
-                     ▲               │                       │
-                     │          Opt-in recorder              │
-              Reviewed lesson        ▼                       ▼
-                     └──────── Proposed strategy ◀── Task trajectory
-```
+[Try the offline demo](#try-it-in-two-commands) · [Record a real task](docs/TRACKING.md) · [Connect an agent](docs/CONNECT.md) · [Upgrade from 0.1](CHANGELOG.md)
 
-[Record your first task](docs/TRACKING.md) with a local encrypted vault. Git commits can be reused by reference. Intermediate edits can be captured via JSON Lines, periodic sampling or an optional Claude Code hook. Model analysis, database writes and S3 archival are separate opt-ins. Tokens remain unknown unless an integration supplies measured usage.
+## A concrete example
 
-## When the pull request merges
+You ask for a CSV export. A test fails because `Lee, Sam` becomes two columns. You ask the agent to use the existing CSV writer. Later, someone asks to exclude cancelled orders.
 
-Run [the merge watcher](docs/TRACKING.md#conclude-on-a-github-merge) on the final PR branch after recording the last turn. The watcher checks GitHub once a minute while the command is running. It waits through approval, stops on a changed head and concludes only on a verified merge. Use this instead of sending a local `accept` event.
+In the fictional demo, the CSV correction took **6,000 of 10,000 tokens**. The last 1,000 tokens went toward the new requirement. For the next export, try giving the agent the comma example and pointing it to the existing writer before it edits code. Run the same checks to see whether that actually helps.
 
-```sh
-leanhop conclude --vault "$V" --repo OWNER/REPO --pr 42 --head "$(git rev-parse HEAD)" --watch
-leanhop report --vault "$V" --show-conclusion -o case.html
-```
+![Fictional LeanHop report showing three turns, the CSV correction, a scope change and a suggested test for the next task](docs/trajectory.png)
 
-The merged commit must be available locally. Add `--fetch` for a public GitHub repository. To request an AI review, add `--model MODEL_ID` to the first `conclude` command with a running local model server. The **Case conclusion** table separates coding tokens, analysis overhead, time, corrections and differences from the merged patch. The proposed next steps stay private until you choose to use them.
+## Install LeanHop 0.2.0
 
-## Help with the next task
-
-[Connect through MCP](docs/CONNECT.md) to let your agent call `get_task_context`. LeanHop prepares the selected sources in the background. It cannot see live typing, change your request or decide when the agent calls the tool.
-
-**Sharing is off by default.** You can preview a suggestion locally with `leanhop assist`. The MCP server returns it only for the exact request and context you approved at startup. If you switch from CSV to JSON, the CSV advice stays out.
-
-## See whether your prompts used fewer tokens
-
-After a task, use the [offline dashboard](docs/REPORTING.md) to review usage per turn, corrections, checks and delivery. In **Compare**, you can see which prompt types used fewer or more tokens on matched runs. Open a fictional example with these commands.
+Choose one method. The demo needs no database, AI account or repository access.
 
 ```sh
-cargo run --locked -- report --demo -o demo.html
-open demo.html
+brew install isarwarfp/tap/leanhop
 ```
 
-The example shows one assisted run that failed its checks. The dashboard flags it and excludes that pair from the token calculation. The percentage is a demonstration. For your own measurements, provide LeanHop event logs or existing local PostgreSQL history and a list of matched runs. Calling the MCP tool alone does not collect usage.
+Already installed through Homebrew? Run `brew update` and `brew upgrade isarwarfp/tap/leanhop`. Check that `leanhop --version` prints `leanhop 0.2.0` before using the commands below.
 
-## See exactly what the agent would receive
-
-Build the CLI from this checkout with Rust 1.85 or newer. The published 0.1 CLI uses different commands.
+[GitHub Releases](https://github.com/isarwarfp/leanhop/releases/tag/v0.2.0) provides Apple Silicon macOS and x86-64 Linux archives, SHA-256 checksums and a standalone sample dashboard. The macOS binary is not notarized. To build from source with Rust 1.85 or newer, run
 
 ```sh
-cargo build --release --locked
-export PATH="$PWD/target/release:$PATH"
+cargo install --locked --git https://github.com/isarwarfp/leanhop.git --tag v0.2.0 leanhop
+```
+
+## Try it in two commands
+
+```sh
+leanhop report --demo -o demo.html
 leanhop assist --demo
 ```
 
-The example request is **“Add a CSV export for suppliers.”** LeanHop finds three details.
+1. Open `demo.html` in your browser. Select the correction in **Trajectory**, then expand **Compare all turns** in **Case conclusion**. Use **Compare** to see how a failed comparison affects the results. Choose a new output filename on repeat runs.
+2. Read the terminal preview for a *new* supplier export. It draws on the [supplier task](examples/suppliers.json), the [earlier order export](examples/orders.jsonl) and a [reviewed project note](examples/memory.json). It suggests keeping leading zeros, testing a comma in a name and checking the existing writer. Nothing is sent to a model.
 
-| What it adds | Where it came from |
-| --- | --- |
-| Preserve leading zeros in supplier IDs. | A requirement in the [current task](examples/suppliers.json). |
-| Check that a name containing a comma stays in one field. | A test failed, passed on a later attempt and the change was approved and merged in the [sample history](examples/orders.jsonl). |
-| Look for the existing CSV writer. | A [reviewed project note](examples/memory.json). |
-
-The example is fictional. To try the decision yourself, run this command in a terminal.
+To see what happens when the new request conflicts with that history, try
 
 ```sh
-leanhop assist --demo --confirm
+printf '%s' 'Export suppliers as JSON only.' | leanhop assist --demo
 ```
 
-Type `Add a CSV export for suppliers.` and review the exact proposed text. Press Enter to decline or type `y` to include it. LeanHop prints the result locally.
+LeanHop explains why it withheld the CSV suggestions. Use `leanhop assist --demo --confirm` for an interactive preview.
 
-Now try a conflicting request.
+## Where it helps on a real task
+
+| Stage | What you do | What LeanHop gives you |
+| --- | --- | --- |
+| Before the first prompt | Put the goal, acceptance criteria and check descriptions in a [task file](docs/CONTEXT.md). | A short preview of relevant checks, even with no previous tasks. |
+| During each iteration | Connect a [recorder](docs/TRACKING.md#bring-your-own-coding-agent) and supply the events your tool observes. Label a correction or scope change when you know which it is. | A timeline of turns, checkpoints, checks, durations and reported usage. In changes or full mode you can recover captured drafts overwritten before commit. |
+| At delivery | Choose [local acceptance](docs/TRACKING.md#local-acceptance) or [GitHub merge verification](docs/TRACKING.md#conclude-on-a-github-merge) for this vault. | A [case conclusion](docs/REPORTING.md#case-conclusion) with coding and analysis tokens, correction time and changed lines compared with the delivered patch. |
+| After delivery | Review the suggested steps. Optionally [ask a model](docs/TRACKING.md#configure-the-analysis-model) to review the evidence. | A proposed improvement to the prompt, requirements or order of work. Review each lesson before reuse. |
+| On the next similar task | Supply reviewed notes or eligible history. Compare two [matched runs](docs/REPORTING.md#compare-two-prompts-on-the-same-work) with the same checks. | A way to test whether a change reduced tokens while preserving passing results. |
+
+For a first task, copy [the example brief](examples/suppliers.json) into a trusted location, replace the example values and remove the sample `started_at` unless you know the real start time. Preview your own request with `leanhop assist --task task.json`. This alone does not start recording.
+
+## What connects today
+
+| Tool | Available in 0.2 | Still manual or missing |
+| --- | --- | --- |
+| Claude Code | [Opt-in recording hook](docs/TRACKING.md#optional-claude-code-bridge) for prompts, edit checkpoints and turn endings. | The hook cannot supply model identity or token counts. |
+| Codex, Cursor, Qwen and other clients | CLI preview, approved context through compatible stdio MCP clients, and a common JSON Lines recording format. | Recording needs a bridge that supplies events and actual usage. There is no universal background recorder or inline typing assistant. |
+| GitHub | The foreground `conclude --watch` command checks a pinned PR every minute through the authenticated GitHub CLI. | Start the watcher yourself. Approval alone does not finalize work. A changed head requires a new check. |
+| Jira or another issue tracker | Copy selected requirements into the task file. | No automatic issue import or synchronization. |
+
+### What stays private
+
+- Each recording uses a local encrypted vault outside your Git checkout. **Metadata is the default.** Choose `changes` to retain supported patches or `full` to also keep supplied task and conversation text. Keep the key separately. Local HTML exports are readable files.
+- During development, MCP and the prompt hook return context only for a matching [human approval](docs/CONNECT.md). Matching can miss conflicts. The current request takes priority.
+- After delivery, rules work offline. A model call requires `--model`. Its default input is summary evidence, including check names. `--with-text` adds bounded private excerpts only for a full vault and a loopback model. PostgreSQL indexing and encrypted S3 uploads are [separate choices](docs/TRACKING.md#optional-backends).
+
+### What the numbers can tell you
+
+A changed line can reflect a bug fix, formatting or a new requirement. Patch distance measures text differences. It cannot establish that the agent misunderstood the task. Missing usage stays unknown. Correction tokens are a place to investigate, and savings require a comparison. LeanHop has no validated general savings rate, automatic model training or shared industry benchmark.
+
+## Rust library and development
 
 ```sh
-printf '%s' 'Export suppliers as JSON only.' |
-  leanhop assist --demo --format prompt
+cargo add leanhop --git https://github.com/isarwarfp/leanhop.git --tag v0.2.0 --no-default-features
 ```
 
-The output is exactly `Export suppliers as JSON only.` No CSV instructions are added. Omit `--format prompt` to see why LeanHop stayed silent.
-
-## Use it for your own task
-
-Save a brief as `task.json` in a trusted location. Use a short description and checks you are comfortable sharing with the coding agent.
-
-```json
-{
-  "id": "PAY-1245",
-  "repo": "payments",
-  "category": "refund",
-  "goal": "Support partial refunds.",
-  "topics": ["refund", "refunds"],
-  "criteria": [
-    "Keep cumulative refunds within the original payment amount.",
-    "Verify that retrying the same request cannot refund twice."
-  ]
-}
-```
-
-```sh
-printf '%s' 'Implement PAY-1245' | leanhop assist --task task.json
-```
-
-That is enough for the first task. For later tasks, keep short, reviewed practices in a reusable `--memory` file. Use `--history` for LeanHop 0.1 event logs or `--postgres` to read an existing local event table. [How to supply project history](docs/CONTEXT.md)
-
-## Review before connecting an agent
-
-Start with the local preview. The [integration guide](docs/CONNECT.md) shows how to approve a specific request, test the hook and simulate an MCP client without making a model call.
-
-Without matching approval, `--format prompt` returns the original text, `--format context` writes zero bytes and the hook and MCP tool return no added context. A changed request or proposal needs a fresh review. Local JSON previews contain evidence and proposals. Keep them out of agent input.
-
-## What to expect
-
-- The CLI supplies at most three additions within a 512-byte default budget. Use `--max-bytes` to change it. Bytes measure text size, not model tokens.
-- Matching uses English action words, task IDs and whole topics. It can miss conflicts and paraphrases. Review the text even when the rules find no conflict. It cannot see what an agent already knows outside the supplied input.
-- The read-only MCP tool cannot record your conversation. The separate recorder saves supplied text only in full mode. The receiving agent can see any context you pass along.
-- Reducing follow-up requests is the goal. Compare completed work with the same acceptance tests before drawing conclusions about cost.
-
-## Development
-
-The Rust library exposes `Assistant::assist`. [The library example](src/lib.rs) uses the same engine as the CLI. Run `cargo test --locked` or [verify all build modes](tests/README.md).
-
-The review-first CLI replaces the old CLI and Rust API. Offline reporting remains available. Use `record` for new runs. The former team and hosted advisor commands remain removed. No system service is installed. PostgreSQL indexing creates tables only on explicit request.
+See the [library example](src/lib.rs) for `Assistant::assist`. The library also exposes `tracking::Run` and `reconstruct`. From a checkout, use `cargo run --locked -- report --demo -o demo.html` or [run the test suite](tests/README.md).
 
 [Apache License 2.0](LICENSE) · [Imran Sarwar](https://github.com/isarwarfp) and LeanHop contributors

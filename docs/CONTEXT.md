@@ -35,7 +35,7 @@ A current failure takes priority over other hints. A current passing result or a
 
 ### PostgreSQL
 
-Use `--postgres` in place of `--history` with the local connection string in `LEANHOP_DATABASE_URL`. This interface reads an existing LeanHop 0.1 `leanhop_events` table. It opens a read-only transaction on a local socket or loopback host, selects the current task and up to 50 matching merged candidates, and reads only evidence event types. It never requests the encrypted `sealed` column. No key is required. The database connection must be available to the process running the integration.
+Use `--postgres` in place of `--history` with the local connection string in `LEANHOP_DATABASE_URL`. This interface reads the `leanhop_events` table from [indexed 0.2 recordings](TRACKING.md#optional-backends) or compatible 0.1 history. It opens a read-only transaction on a local socket or loopback host, selects the current task and up to 50 matching merged candidates, and reads only evidence event types. It never requests the encrypted `sealed` column. No key is required. The database connection must be available to the process running the integration.
 
 The file reader accepts normalized JSON Lines with schema version 0.1 up to 64 MiB total and 4,000,000 bytes per line. The database path rejects more than 10,000 selected records. Narrow the export if needed. No history is updated or inferred from conversations.
 

@@ -4,7 +4,7 @@ Run `leanhop report --demo -o demo.html` and open the file. Choose **Compare**. 
 
 ## From the recorder
 
-Use [recording and replay](TRACKING.md) to create a vault. Open the **Trajectory** tab to see each turn’s measured distance from the local accepted revision. Select a row to compare observed usage, checkpoints and test evidence. Local acceptance and a verified PR merge are different outcomes.
+Use [recording and replay](TRACKING.md) to create a vault. Open the **Trajectory** tab to see each turn’s measured distance from the locally accepted or merged revision. Select a row to compare observed usage, checkpoints and test evidence. Local acceptance and a verified PR merge are different outcomes.
 
 ```sh
 leanhop report --vault /private/path/task-a -o task.html
@@ -18,7 +18,7 @@ leanhop report --input examples/orders.jsonl -o orders.html
 leanhop report --postgres --task orders -o db-orders.html
 ```
 
-The first command reads a normalized LeanHop 0.1 event export. The second uses the local read-only database connection described in [Context](CONTEXT.md). The report works without an AI account. It never writes to the database or sends prompts to a model.
+The first command reads a normalized LeanHop event export (schema 0.1). The second uses the local read-only database connection described in [Context](CONTEXT.md). The report works without an AI account. It never writes to the database or sends prompts to a model.
 
 - **Overview and Trajectory** show where tokens went. A large turn can include growing context or cache reads. Its size alone cannot establish waste.
 - **Usage** breaks down measured tokens by agent, model and category. A dash indicates missing information. An asterisk marks partial task usage.
