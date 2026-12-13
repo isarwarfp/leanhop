@@ -1,35 +1,36 @@
-//! Measure AI-assisted development from task to merge.
+//! One local decision for a CLI, agent hook or MCP client.
 //!
-//! Start with [analyze] for a single saved agent invocation. Use [parse_stream]
-//! and [reconstruct] for normalized multi-turn sessions. [dashboard] creates a
-//! standalone HTML report, and the default `full` feature provides optional local PostgreSQL history.
-//! Reports omit private text by default. Metadata, including task and agent
-//! identifiers, can still be sensitive.
-pub mod analysis;
-pub use analysis::{analyze, Analysis, Turn};
-pub mod adapters;
-#[cfg(feature = "full")]
-pub mod advisor;
+//! The operator reviews task and project wording before releasing it.
+//! Imported history can select a check but cannot write its instructions.
+//!
+//! ```
+//! let engine = leanhop::Assistant::demo()?;
+//! let preview = engine.assist("Add a CSV export for suppliers.", 512)?;
+//! assert!(preview.proposed_context.contains("leading zeros"));
+//! assert_eq!(preview.suggestions.len(), 3);
+//! # Ok::<(), anyhow::Error>(())
+//! ```
+mod assist;
+mod event;
+mod history;
+mod intent;
+mod review;
+pub use review::Preview;
+mod matching;
+mod memory;
+pub use memory::Lesson;
+mod task;
+
+pub use assist::{Advice, Assistant, Source, MAX_BYTES};
+pub use history::{History, Recovery};
+pub use task::Task;
+
+/// Deterministic examples for the offline report.
 pub mod demo;
-pub mod event;
-#[cfg(feature = "full")]
-pub mod integrations;
-pub mod prompt;
+mod record;
+/// Read-only lifecycle reconstruction and prompt comparisons.
 pub mod report;
-#[cfg(feature = "full")]
-pub mod store;
-#[cfg(feature = "full")]
-pub mod team;
 mod trajectory;
-pub use event::{parse_stream, Event};
+pub use record::{parse_stream, Event};
 pub use report::{dashboard, reconstruct};
-#[cfg(feature = "full")]
-pub use store::Store;
-pub(crate) fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    let mut text = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        write!(text, "{b:02x}").unwrap();
-    }
-    text
-}
+pub mod tracking;

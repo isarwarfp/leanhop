@@ -124,11 +124,15 @@ fn usage_matches_the_report_without_assuming_the_requested_model_was_used() {
     );
     let sum: u64 = totals.values().flatten().sum();
     let share = 100 * totals["t2"].unwrap() / sum;
-    let report = include_str!("../examples/orders-report.html");
+    let sample =
+        leanhop::parse_stream(include_bytes!("../examples/orders.jsonl").as_slice()).unwrap();
+    let rows = leanhop::reconstruct(&sample, false).unwrap();
+    let report = &rows[0];
     assert_eq!((sum, share), (10_000, 60));
-    assert!(report.contains("10,000") && report.contains("60%"));
+    assert_eq!(report["observed_tokens"], sum);
+    assert_eq!(report["turns"][1]["input"], 5000);
     assert_eq!(kind(&events, "model.observed").count(), 0);
-    assert!(report.contains("Actual model unknown"));
+    assert_eq!(report["turns"][0]["model"], "Unknown");
 }
 
 #[test]

@@ -1,0 +1,60 @@
+.impactLink,
+.impactGrid {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.impactLink {
+  border-left: 4px solid var(--green);
+  padding: 12px 20px;
+}
+.impactLink .link {
+  margin-left: auto;
+}
+.impactLink span {
+  color: var(--shade);
+  font-size: 13px;
+}
+.impactGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+}
+.impact .delta {
+  font-size: clamp(23px, 2.1vw, 34px);
+  font-weight: 680;
+  letter-spacing: -0.7px;
+  margin: 12px 0;
+}
+.impact .less {
+  color: #046d54;
+}
+.impact .more {
+  color: #a03920;
+}
+.impact .typeRow {
+  padding: 16px 0 10px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.impact .typeRow .row {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.impactNote {
+  padding: 8px 22px 18px;
+}
+.impact {
+  margin-bottom: 18px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 980px) {
+  .impactGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .impactLink .link {
+    margin: 0;
+  }
+}

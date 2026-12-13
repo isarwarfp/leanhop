@@ -1,174 +1,85 @@
-#![cfg(feature = "full")]
+#![cfg(all(feature = "postgres", feature = "cli"))]
+use postgres::{Client, NoTls};
+use serde_json::Value;
+use std::io::Write;
+use std::process::Command;
+use std::process::Stdio;
 
-use leanhop::{Event, Store};
-use serde_json::json;
-use uuid::Uuid;
+/// Exercise the read-only CLI with an isolated schema and a disposable test URL.
 #[test]
-#[ignore = "requires a disposable PostgreSQL instance and LEANHOP_KEY"]
-fn transactions_replay_deletion_and_protected_content() {
-    let mut db = Store::connect().unwrap();
-    db.init().unwrap();
-    db.init().unwrap();
-    let id = Uuid::new_v4().to_string();
-    let mut e = Event::new(
-        &id,
-        "task.started",
-        json!({"repo":"shop","private":true,"extra":"private-canary"}),
-    )
-    .user(Some("private-canary".into()));
-    assert_eq!(db.append(&[e.clone(), e.clone()]).unwrap(), 1);
-    assert_eq!(db.append(&[e.clone()]).unwrap(), 0);
-    let safe = db.load(Some(&id), false).unwrap();
-    assert!(safe[0].text.is_none());
-    assert!(!serde_json::to_string(&safe).unwrap().contains("canary"));
-    assert_eq!(db.load(Some(&id), true).unwrap()[0].text, e.text);
-    e.data["repo"] = json!("conflicting");
-    assert!(db
-        .append(&[
-            Event::new(&id, "turn.ended", json!({})).with_turn("s", "t"),
-            e.clone()
+#[ignore = "uses LEANHOP_TEST_DATABASE_URL with a disposable local PostgreSQL instance"]
+fn postgres_and_offline_preview_match() {
+    let url = std::env::var("LEANHOP_TEST_DATABASE_URL").expect("use a disposable local database");
+    let mut db = Client::connect(&url, NoTls).unwrap();
+    let schema = format!("lh_preview_{}", std::process::id());
+    db.batch_execute(&format!(
+        "CREATE SCHEMA {schema}; SET search_path TO {schema};
+        CREATE TABLE leanhop_events (task text,record jsonb);"
+    ))
+    .unwrap();
+    for line in include_str!("../examples/orders.jsonl").lines() {
+        let row: Value = serde_json::from_str(line).unwrap();
+        db.execute("INSERT INTO leanhop_events VALUES ('orders',$1)", &[&row])
+            .unwrap();
+    }
+    let mut proc = Command::new(env!("CARGO_BIN_EXE_leanhop"))
+        .args([
+            "assist",
+            "--task",
+            "examples/suppliers.json",
+            "--memory",
+            "examples/memory.json",
+            "--postgres",
+            "--format",
+            "json",
         ])
-        .is_err());
-    assert_eq!(db.load(Some(&id), false).unwrap().len(), 1);
-    let second = Event::new(&id, "task.started", json!({"repo":"unrelated"}));
-    assert!(
-        db.append(&[second]).is_err(),
-        "a concurrent start must not overwrite an existing baseline"
-    );
-    db.forget(&id).unwrap();
-    assert!(db.load(Some(&id), false).unwrap().is_empty());
-    assert!(db.append(&[e]).is_err());
-}
-#[test]
-#[ignore = "requires an isolated local database"]
-fn concurrent_capture_retries_share_one_receipt_and_distinct_turns_survive() {
-    use leanhop::adapters::Capture;
-    let id = Uuid::new_v4().to_string();
-    let mut store = Store::connect().unwrap();
-    store.init().unwrap();
-    store
-        .append(&[Event::new(&id, "task.started", json!({}))])
+        .env(
+            "LEANHOP_DATABASE_URL",
+            format!("{url} options='-c search_path={schema} -c default_transaction_read_only=on'"),
+        )
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .unwrap();
-    let make = |n| {
-        let input = json!({"type":"turn.completed","usage":{"input_tokens":60,"output_tokens":n}})
-            .to_string();
-        Capture::from_log(&id, "codex", None, true, input.as_bytes()).unwrap()
-    };
-    let writes: usize = std::thread::scope(|s| {
-        let workers = (0..4)
-            .map(|_| {
-                s.spawn(|| {
-                    let mut db = Store::connect().unwrap();
-                    db.append_capture(&make(5), "capture-1").unwrap()
-                })
-            })
-            .collect::<Vec<_>>();
-        workers.into_iter().map(|w| w.join().unwrap()).sum()
-    });
-    assert_eq!(writes, 5);
-    assert!(store.append_capture(&make(6), "capture-1").is_err());
-    let total = |db: &mut Store| {
-        leanhop::reconstruct(&db.load(Some(&id), false).unwrap(), false).unwrap()[0]
-            ["workflow_tokens"]
-            .clone()
-    };
-    assert_eq!(total(&mut store), 65);
-    assert_eq!(store.append_capture(&make(5), "capture-2").unwrap(), 5);
-    assert_eq!(total(&mut store), 130);
-    store.forget(&id).unwrap();
-    assert!(store.append_capture(&make(5), "capture-2").is_err());
-}
-
-#[test]
-#[ignore = "uses the isolated team tables"]
-fn team_invites_are_single_use_and_cross_team_access_is_rejected() {
-    use leanhop::team::*;
-    let mut db = Store::connect().unwrap();
-    db.init().unwrap();
-    let team = Uuid::new_v4().to_string();
-    let other = Uuid::new_v4().to_string();
-    let mut tokens = vec![];
-    for member in ["a", "b", "c", "x"] {
-        let invitation =
-            invite(&mut db, if member == "x" { &other } else { &team }, member).unwrap();
-        let reg = operation(&mut db, &invitation, "/register", b"").unwrap();
-        assert!(operation(&mut db, &invitation, "/register", b"").is_err());
-        tokens.push(reg["member_token"].as_str().unwrap().to_string());
-    }
-    let submit = |db: &mut Store, index: usize, id: &str| {
-        let body = json!({"work":id,"category":"feature","merged":true,"hops":2,"tokens":1000,"checks":1,"passed":1,"corrections":1});
-        operation(db, &tokens[index], "/share", body.to_string().as_bytes())
-    };
-    let stats = |db: &mut Store, index: usize| {
-        operation(db, &tokens[index], "/stats", b"").unwrap()["categories"].clone()
-    };
-    submit(&mut db, 0, "w1").unwrap();
-    submit(&mut db, 0, "w1").unwrap();
-    assert!(submit(&mut db, 1, "w1").is_err());
-    submit(&mut db, 1, "w2").unwrap();
-    assert_eq!(stats(&mut db, 0), json!([]));
-    submit(&mut db, 2, "w3").unwrap();
-    assert_eq!(stats(&mut db, 0)[0]["tasks"], 3);
-    assert_eq!(stats(&mut db, 3), json!([]));
-    revoke(&mut db, &team, "b").unwrap();
-    assert!(submit(&mut db, 1, "w2").is_err());
-    assert_eq!(stats(&mut db, 0), json!([]));
-    for m in ["a", "c"] {
-        revoke(&mut db, &team, m).unwrap()
-    }
-    revoke(&mut db, &other, "x").unwrap();
-}
-#[test]
-fn incomplete_task_does_not_contribute_misleading_total() {
-    let t =
-        json!({"category":"api","turns":[{"input":5,"output":2}],"gaps":0,"usage_complete":false});
-    assert_eq!(
-        leanhop::team::summary(&t, "demo".into()).unwrap().tokens,
-        None
+    let prompt = "Add a CSV export for suppliers.";
+    proc.stdin
+        .take()
+        .unwrap()
+        .write_all(prompt.as_bytes())
+        .unwrap();
+    let result = proc.wait_with_output().unwrap();
+    let output = std::env::temp_dir().join(format!("lh-{}.json", uuid::Uuid::new_v4()));
+    let report = Command::new(env!("CARGO_BIN_EXE_leanhop"))
+        .args(["report", "--postgres", "--task", "orders", "--json", "-o"])
+        .arg(&output)
+        .env(
+            "LEANHOP_DATABASE_URL",
+            format!("{url} options='-c search_path={schema} -c default_transaction_read_only=on'"),
+        )
+        .output()
+        .unwrap();
+    db.batch_execute(&format!(
+        "DROP TABLE {schema}.leanhop_events; DROP SCHEMA {schema}"
+    ))
+    .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
     );
-}
-
-#[test]
-#[ignore = "uses an isolated local database"]
-fn prompt_tips_only_count_merged_tasks_in_the_selected_project_and_category() {
-    let mut store = Store::connect().unwrap();
-    store.init().unwrap();
-    let repo = Uuid::new_v4().to_string();
-    for i in 0..4 {
-        let task = Uuid::new_v4().to_string();
-        let mut items = vec![
-            Event::new(
-                &task,
-                "task.started",
-                json!({"repo":if i==1{"another"}else{&repo},"category":if i==2{"feature"}else{"bug_fix"}}),
-            ),
-            Event::new(
-                &task,
-                "check.finished",
-                json!({"name":"secret-check","result":"fail"}),
-            ),
-            Event::new(
-                &task,
-                "check.finished",
-                json!({"name":"secret-check","result":"fail"}),
-            ),
-            Event::new(
-                &task,
-                "requirement.recorded",
-                json!({"revision":2,"reason":"scope_change"}),
-            ),
-        ];
-        if i != 3 {
-            items.push(Event::new(&task, "pr.merged", json!({"pr":123})));
-        }
-        store.append(&items).unwrap();
-    }
-    let h = store.prompt_history(&repo, "bug_fix").unwrap();
-    assert_eq!(
-        (h.merged, h.with_failed_check, h.with_scope_change),
-        (1, 1, 1)
+    assert!(
+        report.status.success(),
+        "{}",
+        String::from_utf8_lossy(&report.stderr)
     );
-    let s = leanhop::prompt::suggest("Fix parser", "bug_fix", h);
-    assert!(s.candidate.contains("which cases"));
-    assert!(!serde_json::to_string(&s).unwrap().contains("secret-check"));
+    let rows: Value = serde_json::from_slice(&std::fs::read(&output).unwrap()).unwrap();
+    std::fs::remove_file(output).unwrap();
+    assert_eq!(rows[0]["workflow_tokens"], 10_000);
+    let preview = leanhop::Assistant::demo()
+        .unwrap()
+        .assist(prompt, 512)
+        .unwrap();
+    let actual: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(actual, serde_json::to_value(preview).unwrap());
 }

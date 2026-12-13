@@ -1,0 +1,9 @@
+[
+  {
+    "repo": "r1",
+    "category": "data_export",
+    "reference": "Example review of the orders export",
+    "topics": ["CSV"],
+    "lesson": "Look for the project's existing CSV writer before adding another serializer."
+  }
+]

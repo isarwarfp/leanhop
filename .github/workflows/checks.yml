@@ -26,7 +26,7 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Test the declared Rust version
@@ -39,31 +39,28 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
           RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
           cargo build --locked
-      - name: Database, agent fixtures and replay
+      - name: Agent interfaces and read-only history
         env:
-          LEANHOP_DATABASE_URL: host=127.0.0.1 port=5432 dbname=leanhop_test user=postgres password=${{ github.run_id }}
+          LEANHOP_TEST_DATABASE_URL: host=127.0.0.1 port=5432 dbname=leanhop_test user=postgres password=${{ github.run_id }}
         run: |
-          export LEANHOP_KEY="$(target/debug/leanhop keygen)"
-          cargo test --locked -- --include-ignored --test-threads=1
-      - name: Offline dashboard
-        run: |
-          target/debug/leanhop demo -o "$RUNNER_TEMP/demo.html"
-          cmp "$RUNNER_TEMP/demo.html" examples/leanhop-dashboard.html
-          npm install --prefix "$RUNNER_TEMP/ui" --ignore-scripts playwright-core@1.55.1
-          export NODE_PATH="$RUNNER_TEMP/ui/node_modules"
-          export CHROME_PATH="$(command -v google-chrome)"
-          node tests/browser/dashboard.cjs "$RUNNER_TEMP/demo.html"
+          cargo test --locked -- --include-ignored
+          cargo test --locked --no-default-features --features cli
+          target/debug/leanhop report --demo -o "$RUNNER_TEMP/leanhop-demo.html"
+          grep -q 'Matched workflow tokens' "$RUNNER_TEMP/leanhop-demo.html"
+          target/debug/leanhop assist --demo --format json </dev/null | python3 -c 'import json,sys; p=json.load(sys.stdin); assert len(p["suggestions"])==3 and p["bytes"]<=512'
       - name: Build Linux binary
         if: github.event_name != 'pull_request'
         run: |
           cargo build --locked --release
           target/release/leanhop --version
-          target/release/leanhop demo -o "$RUNNER_TEMP/linux.html"
-          cmp "$RUNNER_TEMP/linux.html" examples/leanhop-dashboard.html
+          target/release/leanhop assist --demo </dev/null | grep -q 'leading zeros'
+          prompt="Export suppliers as JSON only."
+          result="$(printf '%s' "$prompt" | target/release/leanhop assist --demo --format prompt)"
+          test "$result" = "$prompt"
           cp target/release/leanhop "$RUNNER_TEMP/leanhop"
           cp LICENSE "$RUNNER_TEMP/"
           tar -C "$RUNNER_TEMP" -czf leanhop-x86_64-linux.tar.gz leanhop LICENSE
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name != 'pull_request'
         with:
           name: leanhop-linux

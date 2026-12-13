@@ -4,6 +4,7 @@ use anyhow::Result;
 use chrono::{Duration, TimeZone, Utc};
 use serde_json::{json, Value};
 
+/// Build the bundled historical tasks from fictional labels and timing data.
 pub fn events() -> Result<Vec<Event>> {
     let mut all = parse_stream(include_bytes!("../examples/orders.jsonl").as_slice())?;
     let evidence: Value = serde_json::from_str(include_str!("../examples/orders-evidence.json"))?;
@@ -23,7 +24,14 @@ pub fn events() -> Result<Vec<Event>> {
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|v| format!("{:0>64}", crate::hex(v.as_str().unwrap().as_bytes())))
+                .map(|v| {
+                    use std::fmt::Write;
+                    let mut text = String::new();
+                    for byte in v.as_str().unwrap().as_bytes() {
+                        write!(text, "{byte:02x}").unwrap();
+                    }
+                    format!("{text:0>64}")
+                })
                 .collect::<Vec<_>>();
             e.data["keys"] = json!(keys)
         }
@@ -98,7 +106,14 @@ pub fn events() -> Result<Vec<Event>> {
             if !(n % 9 == 2 && j == 0) {
                 add(
                     "usage.reported",
-                    json!({"input":1300+(n*647+j*731)%4100,"output":430+(n*327+j*53)%930,"scope":"turn","scope_id":format!("t{j}"),"semantics":"inclusive_io","basis":"delta"}),
+                    json!({
+                        "input": 1300 + (n * 647 + j * 731) % 4100,
+                        "output": 430 + (n * 327 + j * 53) % 930,
+                        "scope": "turn",
+                        "scope_id": format!("t{j}"),
+                        "semantics": "inclusive_io",
+                        "basis": "delta"
+                    }),
                     turn,
                     0,
                 )
