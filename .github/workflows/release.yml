@@ -44,14 +44,11 @@ jobs:
         run: |
           mkdir dist
           gh run download "$RUN_ID" -n leanhop-linux -D dist
-          gh api -H 'Accept: application/vnd.github.raw+json' \
-            "repos/$GH_REPO/contents/examples/leanhop-dashboard.html?ref=$GITHUB_SHA" > dist/leanhop-dashboard.html
           cd dist
           test -s leanhop-x86_64-linux.tar.gz
-          grep -q 'Synthetic demo' leanhop-dashboard.html
-          sha256sum leanhop-x86_64-linux.tar.gz leanhop-dashboard.html > SHA256SUMS
+          sha256sum leanhop-x86_64-linux.tar.gz > SHA256SUMS
       - name: Create a draft for maintainer verification
         run: |
           gh release create "$TAG" --draft --verify-tag --title "LeanHop $TAG" \
             --notes "Built from $GITHUB_SHA and verified by workflow run $RUN_ID." \
-            dist/leanhop-x86_64-linux.tar.gz dist/leanhop-dashboard.html dist/SHA256SUMS
+            dist/leanhop-x86_64-linux.tar.gz dist/SHA256SUMS

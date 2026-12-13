@@ -8,9 +8,11 @@ pub(super) struct Delivery<'a> {
     pub reviews: usize,
     base: &'a str,
     checkpoint: Option<&'a Event>,
+    accepted: Option<&'a str>,
 }
 
 impl<'a> Delivery<'a> {
+    /// Resolve approvals for the merged head and select a comparable landed checkpoint.
     pub fn from_events(events: &'a [Event], start: &'a Event, merge: Option<&Event>) -> Self {
         let mut reviews = BTreeMap::new();
         for e in events.iter().filter(|e| e.kind == "review.recorded") {
@@ -47,10 +49,33 @@ impl<'a> Delivery<'a> {
             reviews: reviews.len(),
             base: start.field("base"),
             checkpoint: delivery,
+            accepted: events
+                .iter()
+                .rev()
+                .find(|e| {
+                    e.kind == "delivery.recorded"
+                        && !e.field("commit").is_empty()
+                        && merge.is_none()
+                })
+                .map(|e| e.field("commit")),
         }
     }
 
+    /// Measure the difference only if both patches use the same starting revision.
     pub fn distance_from(&self, patch: &Event) -> Option<f64> {
+        if let Some(id) = self.accepted {
+            return (patch.data["complete"] == true
+                && patch.field("target") == id
+                && !self.base.is_empty()
+                && patch.field("base") == self.base)
+                .then(|| {
+                    patch.data["distance_ppm"]
+                        .as_u64()
+                        .filter(|v| *v <= 1_000_000)
+                        .map(|v| v as f64 / 1_000_000.0)
+                })
+                .flatten();
+        }
         let target = self.checkpoint?;
         if patch.data["complete"] != true
             || patch.data["key_ref"] != target.data["key_ref"]
@@ -60,12 +85,24 @@ impl<'a> Delivery<'a> {
         {
             return None;
         }
+        if patch.field("target") == target.field("revision") && !target.field("revision").is_empty()
+        {
+            return patch.data["distance_ppm"]
+                .as_u64()
+                .filter(|v| *v <= 1_000_000)
+                .map(|v| v as f64 / 1_000_000.);
+        }
         distance(&patch.data["keys"], &target.data["keys"])
     }
 }
 
 /// Multiset Jaccard distance. Repeated changed lines contribute independently.
 pub fn distance(a: &Value, b: &Value) -> Option<f64> {
+    overlap(a, b).map(|(score, _)| score)
+}
+
+/// Count additions and deletions in the earlier patch absent from the delivery.
+pub(crate) fn overlap(a: &Value, b: &Value) -> Option<(f64, usize)> {
     let a = a.as_array()?;
     let b = b.as_array()?;
     let mut counts = BTreeMap::<&str, usize>::new();
@@ -81,5 +118,5 @@ pub fn distance(a: &Value, b: &Value) -> Option<f64> {
         }
     }
     let union = a.len() + b.len() - shared;
-    (union > 0).then(|| 1.0 - shared as f64 / union as f64)
+    (union > 0).then(|| (1.0 - shared as f64 / union as f64, a.len() - shared))
 }

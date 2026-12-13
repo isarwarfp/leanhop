@@ -42,6 +42,36 @@ const { pathToFileURL } = require("node:url");
       }
       assert.equal(await p.locator(".column").count(), 12);
       assert((await p.locator(".readout").textContent()).includes("60%"));
+      await p.getByRole("button", { name: /Compare prompts/ }).click();
+      const impact = p.locator(".impact");
+      assert.match(await impact.textContent(), /14.6% fewer tokens/);
+      assert.match(await impact.textContent(), /600 more/);
+      assert.match(await impact.textContent(), /Fewer assisted runs passed/);
+      assert.match(
+        await impact.textContent(),
+        /Missing or failing final checks/,
+      );
+      assert.equal(
+        await p.evaluate(() => document.documentElement.scrollWidth),
+        width,
+      );
+      await p.screenshot({
+        path: path.join(output, "impact" + width + ".png"),
+      });
+      await p.selectOption("#category", "Data export");
+      assert.match(await impact.textContent(), /11.9% fewer tokens/);
+      await p.selectOption("#category", "");
+      await p.locator('nav [data-page="Overview"]').click();
+      assert.equal(await p.locator(".distanceRow").count(), 3);
+      const ledger = p.getByRole("table", { name: "Case conclusion" });
+      assert.match(await ledger.innerText(), /Correction turns/);
+      assert.match(await ledger.innerText(), /6,000 tokens/);
+      await p.locator(".caseSummary summary").click();
+      assert.equal(await p.locator(".caseSummary details tbody tr").count(), 3);
+      assert.equal(await p.evaluate(() => document.documentElement.scrollWidth),width);
+      await p.locator(".caseSummary summary").click();
+      await p.locator(".distanceRow").first().click();
+      assert.match(await p.locator(".readout").textContent(), /57.1%/);
       await p.locator('[data-turn="2"].stop').click();
       assert(
         (await p.locator(".readout").textContent()).includes(

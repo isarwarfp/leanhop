@@ -6,6 +6,7 @@ use evidence::{Change, Evidence};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
+/// Derive the evidence-linked trajectory and suggested next steps.
 pub(crate) fn build(
     events: &[Event],
     turns: &[TurnRow<'_>],
@@ -35,6 +36,7 @@ struct Path {
     correction_tokens: Option<u64>,
 }
 
+/// Assign observed usage to turns and keep linked corrections separate from scope changes.
 fn trace(turns: &[TurnRow<'_>], facts: &Evidence<'_>) -> Path {
     let mut nodes = Vec::with_capacity(turns.len());
     let mut peak = None;
@@ -53,6 +55,7 @@ fn trace(turns: &[TurnRow<'_>], facts: &Evidence<'_>) -> Path {
             Change::Scope(id) => ("Scope change", Some(id)),
             Change::Mixed => ("Mixed change", None),
             Change::AfterCorrection => ("After correction", None),
+            Change::Unclassified if turn.status == "snapshot" => ("Git revision", None),
             Change::Unclassified if turn.status == "failed" => ("Failed turn", None),
             Change::Unclassified if i == 0 => ("First turn", None),
             Change::Unclassified => ("Follow-up", None),
@@ -78,6 +81,7 @@ fn trace(turns: &[TurnRow<'_>], facts: &Evidence<'_>) -> Path {
     }
 }
 
+/// Select a follow-up check from recorded evidence and retain supporting event IDs.
 fn plan<'a>(
     facts: &Evidence<'a>,
     turns: &[TurnRow<'_>],
@@ -135,6 +139,7 @@ fn plan<'a>(
     ([first, next.into(), last], proof)
 }
 
+/// Draft a possible next prompt from observed cases for local review.
 fn brief(facts: &Evidence<'_>) -> String {
     let example = match &facts.first_recovery {
         Some(recovery) => format!("the {} case", recovery.name),

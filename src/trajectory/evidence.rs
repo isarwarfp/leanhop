@@ -31,6 +31,7 @@ pub(super) struct Recovery<'a> {
 }
 
 impl<'a> Evidence<'a> {
+    /// Gather task evidence in order without inferring correction links from timing alone.
     pub fn collect(events: &'a [Event]) -> Self {
         let mut evidence = Self::default();
         let mut links = Links::default();
@@ -66,6 +67,7 @@ impl<'a> Evidence<'a> {
         evidence
     }
 
+    /// Track the most recent test outcome and any observed recovery.
     fn check(&mut self, event: &'a Event) {
         let name = event.field("name");
         match event.field("result") {
@@ -94,6 +96,7 @@ struct Links<'a> {
 }
 
 impl<'a> Links<'a> {
+    /// Remember a correction and the evidence it references.
     fn record_correction(&mut self, note: &'a Event) {
         self.after_correction = true;
         self.corrections.insert(&note.id, &note.id);
@@ -102,6 +105,7 @@ impl<'a> Links<'a> {
         }
     }
 
+    /// Distinguish a requirement revision from an explicitly linked correction.
     fn classify(&mut self, prompt: &'a Event) -> Change<'a> {
         // Either the note points to this prompt, or the prompt names the note.
         let linked = self

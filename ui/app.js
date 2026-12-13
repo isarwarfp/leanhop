@@ -1,6 +1,6 @@
 "use strict";
 const $ = (s) => document.querySelector(s),
-  { tasks, mode, team } = JSON.parse($("#data").textContent);
+  { tasks, mode } = JSON.parse($("#data").textContent);
 const esc = (x) =>
   String(x ?? "").replace(
     /[<>"'&]/g,
@@ -43,6 +43,7 @@ const tokenLabel = (t) =>
 const colors = ["#128874", "#61d1b3", "#776add", "#508ece", "#df8048"];
 const statuses = {
   Merged: colors[0],
+  Accepted: "#26578f",
   Review: colors[2],
   Open: colors[3],
   Failed: colors[4],
@@ -85,7 +86,7 @@ const group = (a, f) => {
   }
   return [...m];
 };
-let page = "Overview",
+let page = location.hash === "#compare" ? "Compare" : "Overview",
   metric = "Tokens",
   sort = "Newest",
   query = "",
@@ -161,7 +162,7 @@ function metrics(d) {
     merged = rows.filter((t) => t.status === "Merged").length;
   const checks = sum(rows, (t) => t.checks),
     passed = sum(rows, (t) => t.passed);
-  const hops = sum(rows, (t) => t.hops);
+  const hops = rows.every(t => t.hops != null) ? sum(rows, (t) => t.hops) : null;
   return `<div class="grid">${metricCard(
     "Observed tokens",
     turns.some(measured) ? num(sum(turns, total)) : "—",
@@ -172,7 +173,7 @@ function metrics(d) {
   )}${metricCard(
     "Developer hops",
     num(hops),
-    `${num(hops / rows.length)} per task · ${sum(rows, (t) => t.corrections)} corrections`,
+    `${num(hops == null ? null : hops / rows.length)} per task · ${sum(rows, (t) => t.corrections)} corrections`,
     2,
     d.map((x) => x.Hops[0]),
     "hop",
@@ -251,7 +252,7 @@ function list(all) {
     ],
     visible.map(
       (t) =>
-        `<tr data-task="${tasks.indexOf(t)}"><td><button class="name">${esc(t.id)}</button><small>${esc(t.category)} · ${date(t.at)}</small></td><td>${esc(agents(t))}</td><td>${t.hops}</td><td>${tokenLabel(t)}</td><td>${t.checks ? t.passed + " / " + t.checks : "—"}</td><td>${time(t.active)}</td><td>${badge(t.status)}</td></tr>`,
+        `<tr data-task="${tasks.indexOf(t)}"><td><button class="name">${esc(t.id)}</button><small>${esc(t.category)} · ${date(t.at)}</small></td><td>${esc(agents(t))}</td><td>${num(t.hops)}</td><td>${tokenLabel(t)}</td><td>${t.checks ? t.passed + " / " + t.checks : "—"}</td><td>${time(t.active)}</td><td>${badge(t.status)}</td></tr>`,
     ),
   )}<div style="padding:11px 22px"><small>* Partial usage &nbsp; · &nbsp; — Unavailable &nbsp; · &nbsp; Time includes complete turn intervals only.</small></div></section>`;
 }
@@ -358,33 +359,11 @@ function compare() {
         `<div class="row"><strong>${esc(r.label)}</strong><b>${pct(r.merged, r.count)}</b></div>${bar([[r.merged, colors[0]]], r.count)}`,
     )
     .join("");
-  const shared = team
-    ? `<section class="card tablecard"><div class="sectionhead"><div><h2>Team · ${esc(team.team)}</h2><p>All shared summaries · local filters do not apply · minimum ${num(team.minimum_members)} members per category</p></div></div>${
-        team.categories.length
-          ? table(
-              [
-                "Use case",
-                "Members",
-                "Tasks",
-                "Merged",
-                "Mean hops",
-                "Median tokens",
-                "Measured",
-                "Checks",
-              ],
-              team.categories.map(
-                (r) =>
-                  `<tr><td>${esc(r.category)}</td><td>${num(r.members)}</td><td>${num(r.tasks)}</td><td>${num(r.merged)}</td><td>${num(r.mean_hops)}</td><td>${num(r.median_tokens)}</td><td>${num(r.measured)}</td><td>${num(r.passed)} / ${num(r.checks)}</td></tr>`,
-              ),
-            )
-          : '<div class="empty">No groups meet the reporting threshold.</div>'
-      }</section>`
-    : "";
   const feedback = rows.flatMap((t) =>
     t.events.filter((e) => e.kind.startsWith("suggestion.")),
   );
   return (
-    shared +
+    promptImpact() +
     `<div class="pair">${card("Median workflow tokens", `<div class="bars">${content}</div>`, "Agent and advisor usage · complete records only")}${card("Merge rate", `<div class="bars">${quality}</div>`, "Includes open and failed tasks")}</div>
  <section class="card tablecard"><div class="sectionhead"><div><h2>Brief variants</h2><p>Grouped by repository, category and brief. Differences are descriptive. Savings remain unproven.</p></div></div>${table(
    [
@@ -455,7 +434,7 @@ function showTask(index) {
      `<div class="bars">${t.turns
        .map(
          (u, i) =>
-           `<div class="row"><strong>${i + 1} · ${esc(u.agent)} / ${esc(u.model)}</strong><b>${num(total(u))}</b></div><small>${esc(u.status)} · ${time(u.seconds)} · ${num(u.input)} in / ${num(u.output)} out · ${units(u.tools, "tool")} · ${units(u.edits, "edit")}${u.distance == null ? "" : ` · ${pct(u.distance, 1)} text distance to merge`}</small>${u.prompt ? `<p>${esc(u.prompt)}</p>` : ""}${bar(
+           `<div class="row"><strong>${i + 1} · ${esc(u.agent)} / ${esc(u.model)}</strong><b>${num(total(u))}</b></div><small>${esc(u.status)} · ${time(u.seconds)} · ${num(u.input)} in / ${num(u.output)} out · ${units(u.tools, "tool")} · ${units(u.edits, "edit")}${u.distance == null ? "" : ` · ${pct(u.distance, 1)} text distance to ${t.accepted_commit ? "accepted commit" : "merge"}`}</small>${u.prompt ? `<p>${esc(u.prompt)}</p>` : ""}${bar(
              [
                [u.input, colors[0]],
                [u.output, colors[1]],
@@ -497,7 +476,7 @@ function render() {
     Trajectory: "Task trajectory",
     Tasks: "Task explorer",
     Usage: "Token usage",
-    Compare: "Compare outcomes",
+    Compare: "Compare prompts",
     Insights: "Workflow insights",
   }[page];
   $("#section").textContent = page;
@@ -507,7 +486,7 @@ function render() {
   $("#content").innerHTML =
     page === "Tasks"
       ? list(true)
-      : page === "Compare" && (rows.length || team)
+      : page === "Compare" && rows.length
         ? compare()
         : !rows.length
           ? '<div class="card empty"><h2>No matching tasks</h2><p>Change the filters or capture a task and generate a new report.</p></div>'
@@ -515,7 +494,8 @@ function render() {
             ? pathView()
             : page === "Insights"
               ? insights()
-              : metrics(d) +
+              : (page === "Overview" ? impactLink() : "") +
+                metrics(d) +
                 (page === "Usage"
                   ? usage()
                   : pathView() +
@@ -635,6 +615,13 @@ $("#export").onclick = () => {
       "Elapsed seconds",
       "Corrections",
       "Known gaps",
+      "Prompt type",
+      "Baseline run",
+      "Reduction tokens",
+      "Reduction percent",
+      "Excluded reason",
+      "Baseline checks passed",
+      "Assisted checks passed",
     ],
     ...rows.map((t) => [
       t.id,
@@ -653,6 +640,13 @@ $("#export").onclick = () => {
       t.wall,
       t.corrections,
       t.gaps,
+      t.comparison?.prompt_type,
+      t.comparison?.baseline,
+      t.comparison?.reduction_tokens,
+      t.comparison?.reduction_percent,
+      t.comparison?.excluded,
+      t.comparison?.baseline_passed,
+      t.comparison?.assisted_passed,
     ]),
   ];
   const a = document.createElement("a");

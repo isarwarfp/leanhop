@@ -1,5 +1,6 @@
 mod cli;
 
-fn main() -> anyhow::Result<std::process::ExitCode> {
+/// Keep errors off machine-readable stdout and exit nonzero on invalid input.
+fn main() -> anyhow::Result<()> {
     cli::run()
 }

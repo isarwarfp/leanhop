@@ -47,6 +47,7 @@ pub(super) fn suggestions(events: &[Event]) -> Vec<Value> {
     tips
 }
 
+/// Link the failed check, a later pass and any associated correction.
 fn rerun_tip(failure: &Event, note: Option<&Event>, pass: &Event) -> Value {
     let note = note.filter(|n| n.time() >= failure.time());
     let detail = if note.is_some() {

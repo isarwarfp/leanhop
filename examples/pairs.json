@@ -1,0 +1,22 @@
+[
+  {
+    "prompt_type": "Edge case examples",
+    "baseline": "suppliers-original",
+    "assisted": "suppliers-guided"
+  },
+  {
+    "prompt_type": "Acceptance criteria",
+    "baseline": "refund-original",
+    "assisted": "refund-guided"
+  },
+  {
+    "prompt_type": "Edge case examples",
+    "baseline": "receipt-original",
+    "assisted": "receipt-guided"
+  },
+  {
+    "prompt_type": "Acceptance criteria",
+    "baseline": "retry-original",
+    "assisted": "retry-guided"
+  }
+]

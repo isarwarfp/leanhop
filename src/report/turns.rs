@@ -25,6 +25,9 @@ pub(crate) struct TurnRow<'a> {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     requests: Vec<usage::Request>,
     distance: Option<f64>,
+    unmatched_lines: Option<u64>,
+    snapshots: usize,
+    files: Option<u64>,
     prompt: Option<&'a str>,
     tools: usize,
     edits: usize,
@@ -49,6 +52,7 @@ impl TurnRow<'_> {
         peak
     }
 
+    /// Return a total only when both counters are known and their sum fits.
     pub(crate) fn tokens(&self) -> Option<u64> {
         self.input?.checked_add(self.output?)
     }
@@ -61,6 +65,7 @@ pub(super) struct Replay<'a> {
     pub intact: bool,
 }
 
+/// Identify observations that require explicit turn attribution for complete usage.
 fn needs_turn(event: &Event) -> bool {
     matches!(
         event.kind.as_str(),
@@ -68,6 +73,7 @@ fn needs_turn(event: &Event) -> bool {
     )
 }
 
+/// Group turns by session and ID and union their measured time intervals.
 pub(super) fn replay<'a>(
     events: &'a [Event],
     delivery: &Delivery<'_>,
@@ -121,14 +127,17 @@ struct TurnFacts<'a, 'group> {
 }
 
 impl<'a> TurnFacts<'a, '_> {
+    /// Find the final observation of one kind in this turn.
     fn last(&self, kind: &str) -> Option<&'a Event> {
         self.rows.iter().rev().copied().find(|e| e.kind == kind)
     }
 
+    /// Count observations of one kind in this turn.
     fn count(&self, kind: &str) -> usize {
         self.rows.iter().filter(|e| e.kind == kind).count()
     }
 
+    /// Check whether start and completion evidence can support a full turn total.
     fn has_valid_boundaries(&self) -> bool {
         self.count("turn.started") == 1
             && self.count("turn.ended") == 1
@@ -138,12 +147,14 @@ impl<'a> TurnFacts<'a, '_> {
             })
     }
 
+    /// Exclude imported or reversed timestamps from measured durations.
     fn interval(&self) -> Option<Interval> {
         let start = self.begin.time();
         let finish = self.last("turn.ended")?.time();
         (self.begin.field("time_basis") != "import" && finish >= start).then_some((start, finish))
     }
 
+    /// Use observed identities and surface mixed or missing model information.
     fn model(&self) -> &'a str {
         let mut names = self
             .rows
@@ -161,6 +172,7 @@ impl<'a> TurnFacts<'a, '_> {
         }
     }
 
+    /// Assemble one turn with optional usage, patch distance and developer text.
     fn row(
         &self,
         (session, id): (&'a str, &'a str),
@@ -171,6 +183,7 @@ impl<'a> TurnFacts<'a, '_> {
     ) -> TurnRow<'a> {
         let counters = usage::for_turn(self.rows);
         let patch = self.last("checkpoint.recorded");
+        let distance = patch.and_then(|p| delivery.distance_from(p));
         TurnRow {
             id,
             session,
@@ -189,7 +202,10 @@ impl<'a> TurnFacts<'a, '_> {
             input: counters.as_ref().map(|u| u.input),
             output: counters.as_ref().map(|u| u.output),
             requests: counters.map(|u| u.requests).unwrap_or_default(),
-            distance: patch.and_then(|p| delivery.distance_from(p)),
+            snapshots: self.count("checkpoint.recorded"),
+            files: patch.and_then(|e| e.data["files"].as_u64()),
+            distance,
+            unmatched_lines: distance.and_then(|_| patch?.data["unmatched_lines"].as_u64()),
             prompt: self
                 .last("prompt.submitted")
                 .filter(|_| private)

@@ -4,6 +4,7 @@ use anyhow::Result;
 use chrono::{Duration, TimeZone, Utc};
 use serde_json::{json, Value};
 
+/// Build the bundled historical tasks from fictional labels and timing data.
 pub fn events() -> Result<Vec<Event>> {
     let mut all = parse_stream(include_bytes!("../examples/orders.jsonl").as_slice())?;
     let evidence: Value = serde_json::from_str(include_str!("../examples/orders-evidence.json"))?;
@@ -23,7 +24,14 @@ pub fn events() -> Result<Vec<Event>> {
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|v| format!("{:0>64}", crate::hex(v.as_str().unwrap().as_bytes())))
+                .map(|v| {
+                    use std::fmt::Write;
+                    let mut text = String::new();
+                    for byte in v.as_str().unwrap().as_bytes() {
+                        write!(text, "{byte:02x}").unwrap();
+                    }
+                    format!("{text:0>64}")
+                })
                 .collect::<Vec<_>>();
             e.data["keys"] = json!(keys)
         }

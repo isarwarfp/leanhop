@@ -32,6 +32,7 @@ pub(super) struct Usage {
     pub requests: Vec<Request>,
 }
 
+/// Prefer a single turn total, otherwise count distinct request deltas once.
 pub(super) fn for_turn(events: &[&Event]) -> Option<Usage> {
     // Prefer a single matching turn total even if the agent also reports requests.
     let records = events
@@ -84,6 +85,7 @@ pub(super) struct Totals {
     pub gaps: usize,
 }
 
+/// Track partial agent observations separately from complete workflow totals.
 pub(super) fn totals(events: &[Event], replay: &Replay<'_>) -> Totals {
     let mut measured = 0;
     let mut sum = Some(0_u64);

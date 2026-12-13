@@ -1,0 +1,12 @@
+{
+  "id": "suppliers",
+  "repo": "r1",
+  "category": "data_export",
+  "started_at": "2026-12-05T08:00:00Z",
+  "goal": "Add a CSV export for suppliers.",
+  "topics": ["supplier", "suppliers"],
+  "criteria": ["Preserve leading zeros in supplier IDs."],
+  "checks": {
+    "comma_in_name": "Check that a name containing a comma stays in one field after CSV export and import."
+  }
+}

@@ -1,50 +1,38 @@
 [package]
 name = "leanhop"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.85"
 publish = false
 license = "Apache-2.0"
 repository = "https://github.com/isarwarfp/leanhop"
 readme = "README.md"
-description = "Local evidence and recommendations for AI-assisted software delivery"
+description = "Record coding iterations, verify delivery and review what to improve next time."
 
 [[bin]]
 name = "leanhop"
 path = "src/main.rs"
-required-features = ["full"]
-
-[[example]]
-name = "replay_public"
-test = true
+required-features = ["cli"]
 
 [features]
-default = ["full"]
-# Consumers that only need offline telemetry can disable default features.
-full = [
-    "dep:base64",
-    "dep:chacha20poly1305",
-    "dep:clap",
-    "dep:hmac",
-    "dep:postgres",
-    "dep:sha2",
-    "dep:tiny_http",
-    "dep:ureq",
-    "dep:url",
-]
+default = ["cli", "postgres"]
+cli = ["dep:clap"]
+postgres = ["dep:postgres"]
 
 [dependencies]
 anyhow = "1"
-base64 = { version = "0.22", optional = true }
-chacha20poly1305 = { version = "0.10", optional = true }
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4.5", features = ["derive"], optional = true }
-hmac = { version = "0.13", optional = true }
 postgres = { version = "0.19", features = ["with-serde_json-1"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = { version = "0.11", optional = true }
-tiny_http = { version = "0.12", optional = true }
-ureq = { version = "2.12", features = ["json"], optional = true }
-url = { version = "2", optional = true }
+sha2 = "0.11"
 uuid = { version = "1", features = ["v4"] }
+blake3 = "1.5"
+chacha20poly1305 = "0.10"
+zstd = "0.13"
+fs2 = "0.4"
+ureq = {version = "2.12", features=["json"]}
+tree-sitter = "0.25"
+tree-sitter-rust = "0.24"
+rusty-s3 = {version = "0.7", default-features=false}

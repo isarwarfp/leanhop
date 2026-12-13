@@ -1,46 +1,37 @@
-# LeanHop test guide
-
-Use Rust 1.85+ and Cargo. The default tests use synthetic fixtures, a disposable Git repository and [public benchmark measurements](../docs/VALIDATION.md). Network and database tests are opt-in. The public dataset contains no prompts, responses, patches or credentials.
+# Verify the context engine
 
 ```sh
-cargo test --locked
-cargo test --locked --no-default-features
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo test --locked --no-default-features
+cargo test --locked --no-default-features --features cli
+RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
 ```
 
-| Target | Coverage |
-| --- | --- |
-| [Public replay](../examples/replay_public.rs) | Per-request totals and independent evaluation outcomes across six open-source projects. Run with `cargo test --locked --example replay_public`. |
-| [Prompts and MCP](prompts.rs) · [First run](first_use.rs) | Tool discovery, invalid messages, private hook input, CLI setup and demo files. |
-| [Trajectory](trajectory.rs) · [Single turns](analysis.rs) | Correction evidence, scope changes, telemetry gaps, partial logs and private text. |
-| [Replay](replay.rs) · [Delivery](delivery.rs) | Overlapping sessions, reused turn IDs, missing counters, review dismissal and real Git diff fingerprints. |
-| [Adapters](adapters.rs) · [CLI](cli.rs) | Input shapes, interrupted streams, exports and command behavior. |
-| [Advisor](advisor.rs) | Historical cutoff, eligibility, schema, destination and a loopback mock endpoint. |
-| [PostgreSQL](postgres.rs) | Transaction rollback, metadata-only lookups, encrypted content, concurrent retries, deletion, invitations and group thresholds. |
-| [Original lifecycle](lifecycle.rs) · [Recommendation examples](recommendations.rs) | The design fixtures and their limitations. These predate the code and check the illustrative examples separately. |
+[Engine tests](assistance.rs) cover input boundaries, task relevance, approved history, later dismissals, current failures, budget limits and duplicate prevention. [Intent tests](intent.rs) cover conflicting formats, databases, ambiguous follow-ups, candidate filtering and stale approvals. [Interface tests](transports.rs) verify that previews stay local and compare approved context, prompt, hook and MCP responses without invoking a coding model.
 
-## Opt-in integration suite
-
-Use a **disposable local database**. The tests create tables and synthetic tasks. They exercise deletion and retain tombstones. Never use your personal task history or production database.
+The optional [database test](postgres.rs) requires an empty disposable local PostgreSQL database. Set `LEANHOP_TEST_DATABASE_URL` to a libpq keyword string such as `host=/tmp dbname=leanhop_test`. The test creates a dedicated schema and synthetic fixture, runs the CLI with read-only transactions and removes the test schema. Never use your personal history for this test.
 
 ```sh
-cargo build --locked
-export LEANHOP_DATABASE_URL="host=/tmp dbname=leanhop_test user=$(whoami)"
-export LEANHOP_KEY="$(target/debug/leanhop keygen)"
-cargo test --locked -- --include-ignored --test-threads=1
+cargo test --locked --test postgres -- --include-ignored
 ```
 
-The CLI test substitutes local scripts for Codex and GitHub. The advisor test uses a mock HTTP endpoint. None of these tests invoke a paid AI or a real Jira tenant.
+These tests verify which text reaches the agent interface. Measuring savings requires separate matched runs with the same acceptance checks, model, tools and starting code.
 
-## Browser verification
+## Offline reporting
 
-Generate the demo from the current source, or use the included HTML. The browser test requires Node, Playwright Core and Chrome. Set `CHROME_PATH` when Chrome is installed somewhere other than the standard macOS location.
+`cargo test --locked` exercises the replay, trajectory and prompt comparison fixtures. The database test checks that report generation also works in a read-only transaction.
+
+For a visual check, install `playwright-core` locally and point `CHROME_PATH` at a Chrome binary. The browser test checks the comparison results and responsive controls at four widths and fails on network requests.
 
 ```sh
-tools_dir="$(mktemp -d)"
-npm install --prefix "$tools_dir" --ignore-scripts playwright-core
-NODE_PATH="$tools_dir/node_modules" node tests/browser/dashboard.cjs examples/leanhop-dashboard.html
+cargo run --locked -- report --demo -o demo.html
+node tests/browser/dashboard.cjs demo.html
 ```
 
-The test opens the report locally, checks four widths, exercises filters, tabs, task search, details, hover and CSV download, and fails on unexpected network requests or page errors. Screenshots go to a fresh temporary directory.
+## Checkpoint capture
+
+On macOS and Linux, `cargo test --locked --test tracking` creates disposable Git repositories with synthetic files and no remotes. It covers recovery of an overwritten draft, explicit commit reuse, untracked files, wrong keys, hook isolation, replay timing and large patches. It never uses the working repository as a fixture. The browser test checks selectable patch-distance bars too.
+
+The GitHub tests simulate the filtered gh responses in disposable repositories. They cover open and unmerged PRs, stale or dismissed approvals, changed heads, unknown revisions, revision-only history and repeat squash merges. With a disposable database configured as above, `cargo test --locked -- --include-ignored` also verifies the conclusion table and uses a loopback model fixture for failure, billed retries and duplicate delivery. This does not evaluate model quality.
